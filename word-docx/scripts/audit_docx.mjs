@@ -332,6 +332,16 @@ export function auditDocxBuffer(buf) {
         );
       }
 
+      // RTL paragraphs with physical w:jc="right" break/flip alignment in Word (especially lists and tables)
+      const pJc = pPr ? firstChild(pPr, "jc")?.attrs?.["w:val"] : null;
+      if (effectiveBidi && pJc === "right") {
+        addError(
+          "BIDI_PHYSICAL_RIGHT_JC",
+          `RTL paragraph uses <w:jc w:val="right"/> instead of "start"; Word flips physical "right" inside <w:bidi/> paragraphs (breaks list/table alignment).`,
+          loc
+        );
+      }
+
       // Check ISIRI 9147 Arabic Kaf/Yeh inside Persian documents
       if (stats.isPersianDoc && /[\u0643\u064A\u0649]/.test(paraText)) {
         addWarning(
@@ -369,6 +379,18 @@ export function auditDocxBuffer(buf) {
         const rHasLatin = LATIN_LETTER_RE.test(rText);
         const rRtlFlag = rPr ? isOnOffTrue(firstChild(rPr, "rtl")) : false;
         const rCsFlag = rPr ? isOnOffTrue(firstChild(rPr, "cs")) : false;
+
+        // Check field instructions for invalid \* hindi switch
+        for (const instr of childElements(rNode, "instrText")) {
+          const iv = getTextContent(instr);
+          if (/\\\*\s*hindi\b/i.test(iv)) {
+            addError(
+              "FIELD_INVALID_HINDI_SWITCH",
+              `Field instruction uses invalid "\\* hindi" switch ("${iv.trim()}"); Word renders an error. Use "\\* ARABIC".`,
+              loc
+            );
+          }
+        }
 
         // Pure English/Latin run mistakenly flagged with <w:rtl/> or <w:cs/>
         if (rHasLatin && !rHasRtlChar && (rRtlFlag || rCsFlag)) {
@@ -595,6 +617,20 @@ export function auditDocxBuffer(buf) {
       });
       if (!descr && !isDecorative) {
         addWarning("A11Y_IMAGE_NO_ALT", "Image <wp:docPr> lacks descriptive alt text (descr attribute).", loc);
+      }
+    });
+  }
+
+  // Check numbering.xml for Devanagari-producing hindiNumbers
+  const numberingRoot = parsedXml.get("word/numbering.xml");
+  if (numberingRoot) {
+    walkElements(numberingRoot, (node) => {
+      if (localName(node.name) === "numFmt" && node.attrs?.["w:val"] === "hindiNumbers") {
+        addWarning(
+          "BIDI_HINDI_NUMBERS_DEVANAGARI",
+          `<w:numFmt w:val="hindiNumbers"/> renders Devanagari digits (१, २, ३) in Word; use "decimal".`,
+          "word/numbering.xml"
+        );
       }
     });
   }

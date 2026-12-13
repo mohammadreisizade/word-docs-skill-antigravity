@@ -31,10 +31,11 @@ And `<w:rPr>` stores **separate size/weight/italic properties**:
 
 | Use Case | `w:cs` (Persian/Arabic) | `w:ascii` & `w:hAnsi` (English) | Inline Code | `sz` vs `szCs` Ratio |
 | :--- | :--- | :--- | :--- | :--- |
-| **Modern Unified (Best)** | `Vazirmatn` | `Vazirmatn` | `Consolas` / `Cascadia Mono` | 1:1 (e.g., 11pt / 11pt) |
+| **Default Standard (Persian Official/Academic)** | `B Nazanin` | `Calibri` or `Times New Roman` | `Consolas` | `szCs` = `sz` + 2pt (e.g., 13pt `cs` with 11pt `ascii`) |
+| **Modern Unified (Web/Technical)** | `Vazirmatn` | `Vazirmatn` | `Consolas` / `Cascadia Mono` | 1:1 (e.g., 11pt / 11pt) |
 | **Modern Paired** | `Vazirmatn` or `IRANSansX` | `Segoe UI` or `Inter` or `Calibri` | `Consolas` | 1:1 |
-| **Academic / Formal** | `B Nazanin` or `XB Niloofar` | `Times New Roman` or `Calibri` | `Consolas` | `szCs` = `sz` + 2pt (e.g., 13pt `cs` with 11pt `ascii`) |
-| **Universal Safe Fallback** | `Tahoma` or `Arial` | `Tahoma` or `Arial` | `Courier New` | 1:1 |
+
+> **Do not silently swap to `Tahoma`:** Keep the chosen standard font (`B Nazanin` default or `Vazirmatn`) unified across `docDefaults`, styles, headers/footers, numbering, and tables—even if the font is not preinstalled on a headless build machine.
 
 > **Italic warning for Persian:** Most Persian fonts lack native italic glyphs; Word synthesizes an ugly slant when `<w:iCs/>` is set. Set `<w:i/>` on embedded English runs if italic is desired, and avoid `<w:iCs/>` on Persian runs (use bold, color, or guillemets `«...»` for emphasis instead).
 
@@ -46,15 +47,16 @@ And `<w:rPr>` stores **separate size/weight/italic properties**:
 
 | Element Context | `<w:pPr>` | `<w:rPr>` on Persian Run | `<w:rPr>` on Embedded English/Code Run |
 | :--- | :--- | :--- | :--- |
-| **RTL Paragraph (Persian/Arabic prose)** | `<w:bidi/>` + `<w:jc w:val="start"/>` (or `"right"`) | `<w:rtl/>`, `w:hint="cs"`, `w:lang w:bidi="fa-IR"` | **NO `<w:rtl/>`**, **NO `<w:cs/>`**, `w:lang w:val="en-US"` |
+| **RTL Paragraph (Persian/Arabic prose)** | `<w:bidi/>` + `<w:jc w:val="start"/>` | `<w:rtl/>`, `w:hint="cs"`, `w:lang w:bidi="fa-IR"` | **NO `<w:rtl/>`**, **NO `<w:cs/>`**, `w:lang w:val="en-US"` |
 | **LTR Paragraph inside RTL Doc (Code block, English quote, URL)** | **NO `<w:bidi/>`** (or `<w:bidi w:val="0"/>`), `<w:jc w:val="left"/>` | (If Persian inside LTR: `<w:rtl/>`, `w:lang w:bidi="fa-IR"`) | **NO `<w:rtl/>`**, **NO `<w:cs/>`**, `w:lang w:val="en-US"` |
 | **Table Cell (RTL data)** | `<w:bidi/>` + `<w:jc w:val="start"/>` | `<w:rtl/>` | **NO `<w:rtl/>`**, **NO `<w:cs/>`** |
 | **Table Cell (Pure English ID / Code / Metric)** | **NO `<w:bidi/>`**, `<w:jc w:val="left"/>` or `"center"` | — | **NO `<w:rtl/>`**, **NO `<w:cs/>`** |
 
-### B. Alignment Nuance (`start` vs. `right` vs. `both`)
-- In ECMA-376 (`§17.3.1.13`), `w:jc="start"` resolves to the right edge when `<w:bidi/>` is active and left edge when LTR.
-- Older transitional viewers occasionally mishandle `start`/`end`; Microsoft Word 2013+ and LibreOffice support both `start` and `right` cleanly when paired with `<w:bidi/>`. For maximum cross-renderer consistency:
-  - In RTL paragraphs: use `start` (strict/modern) or `right` (widely compatible) — NEVER `left` unless intentionally left-aligning a signature/date on the trailing edge (`end`).
+### B. Alignment Rule (`start` vs. why `right` breaks in Word!)
+- In ECMA-376 (`§17.3.1.13`), `w:jc="start"` resolves cleanly to the **right** edge when `<w:bidi/>` is active and left edge when LTR.
+- **CRITICAL MICROSOFT WORD BUG WITH `w:jc="right"` UNDER `<w:bidi/>`:** In Microsoft Word (`compatibilityMode="15"`), putting physical `<w:jc w:val="right"/>` on a `<w:bidi/>` paragraph **flips or misaligns** text—causing `ListParagraph` items (`<w:numPr>`) to align **left**, and short paragraphs, headings, and RTL table cells to render left-shifted or centered!
+  - **ALWAYS use `<w:jc w:val="start"/>`** on RTL `<w:bidi/>` paragraphs, headings, `Normal` style, `ListParagraph` items, and RTL table cells—NEVER `<w:jc w:val="right"/>`.
+  - Never use `<w:numFmt w:val="hindiNumbers"/>` (Word renders Devanagari `१, २, ३`); use `"decimal"`. Never use `\* hindi` in `SEQ` fields; use `\* ARABIC`.
   - Avoid `w:jc="both"` (full justification) on narrow table columns or paragraphs packed with long English words/URLs, which stretch spaces awkwardly.
 
 ### C. Whitespace Preservation (`xml:space="preserve"`)

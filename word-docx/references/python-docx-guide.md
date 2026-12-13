@@ -60,7 +60,7 @@ from docx import Document
 from docx.shared import Pt, Mm
 from docx.enum.text import WD_ALIGN_PARAGRAPH
 
-def configure_rtl_defaults(doc, ascii_font="Calibri", cs_font="Vazirmatn", size_pt=11, lang_bidi="fa-IR"):
+def configure_rtl_defaults(doc, ascii_font="Calibri", cs_font="B Nazanin", size_pt=11, cs_size_pt=13, lang_bidi="fa-IR"):
     # 1. A4 Page Geometry + RTL Section
     for section in doc.sections:
         section.page_width = Mm(210)
@@ -91,8 +91,9 @@ def configure_rtl_defaults(doc, ascii_font="Calibri", cs_font="Vazirmatn", size_
                 "eastAsia": ascii_font,
             })
             half_pts = str(int(size_pt * 2))
+            half_pts_cs = str(int(cs_size_pt * 2))
             set_ordered_child(rPr, "sz", RPR_ORDER, {"val": half_pts})
-            set_ordered_child(rPr, "szCs", RPR_ORDER, {"val": half_pts})
+            set_ordered_child(rPr, "szCs", RPR_ORDER, {"val": half_pts_cs})
             set_ordered_child(rPr, "lang", RPR_ORDER, {"val": "en-US", "bidi": lang_bidi})
 
     # 3. Normal style
@@ -101,7 +102,7 @@ def configure_rtl_defaults(doc, ascii_font="Calibri", cs_font="Vazirmatn", size_
     set_ordered_child(normal_pPr, "widowControl", PPR_ORDER)
     set_ordered_child(normal_pPr, "bidi", PPR_ORDER)
     set_ordered_child(normal_pPr, "spacing", PPR_ORDER, {"after": "160", "line": "324", "lineRule": "auto"})
-    set_ordered_child(normal_pPr, "jc", PPR_ORDER, {"val": "right"})
+    set_ordered_child(normal_pPr, "jc", PPR_ORDER, {"val": "start"})
 
     normal_rPr = normal.element.get_or_add_rPr()
     set_ordered_child(normal_rPr, "rFonts", RPR_ORDER, {
@@ -118,18 +119,19 @@ import re
 
 MIXED_TOKEN_RE = re.compile(r"([A-Za-z0-9][A-Za-z0-9._:/+#-]*[A-Za-z0-9+#/]?|`[^`]+`)")
 
-def add_bidi_paragraph(doc, text, style="Normal", bold=False, size_pt=11,
-                       ascii_font="Calibri", cs_font="Vazirmatn"):
+def add_bidi_paragraph(doc, text, style="Normal", bold=False, size_pt=11, cs_size_pt=13,
+                       ascii_font="Calibri", cs_font="B Nazanin"):
     p = doc.add_paragraph(style=style)
     pPr = p._p.get_or_add_pPr()
     set_ordered_child(pPr, "bidi", PPR_ORDER)
-    set_ordered_child(pPr, "jc", PPR_ORDER, {"val": "right"})
+    set_ordered_child(pPr, "jc", PPR_ORDER, {"val": "start"})
 
     half_pts = str(int(size_pt * 2))
+    half_pts_cs = str(int(cs_size_pt * 2))
     pos = 0
     for m in MIXED_TOKEN_RE.finditer(text):
         if m.start() > pos:
-            _add_rtl_run(p, text[pos:m.start()], bold, half_pts, ascii_font, cs_font)
+            _add_rtl_run(p, text[pos:m.start()], bold, half_pts, half_pts_cs, ascii_font, cs_font)
         token = m.group(0)
         if token.startswith("`") and token.endswith("`"):
             _add_code_run(p, token[1:-1], half_pts)
@@ -137,13 +139,13 @@ def add_bidi_paragraph(doc, text, style="Normal", bold=False, size_pt=11,
             # Protect trailing weak symbols like ++ or /
             if token[-1] in "+-/%":
                 token += "\u200E"
-            _add_ltr_run(p, token, bold, half_pts, ascii_font, cs_font)
+            _add_ltr_run(p, token, bold, half_pts, half_pts_cs, ascii_font, cs_font)
         pos = m.end()
     if pos < len(text):
-        _add_rtl_run(p, text[pos:], bold, half_pts, ascii_font, cs_font)
+        _add_rtl_run(p, text[pos:], bold, half_pts, half_pts_cs, ascii_font, cs_font)
     return p
 
-def _add_rtl_run(p, txt, bold, half_pts, ascii_font, cs_font):
+def _add_rtl_run(p, txt, bold, half_pts, half_pts_cs, ascii_font, cs_font):
     r = p.add_run(txt)
     rPr = r._element.get_or_add_rPr()
     set_ordered_child(rPr, "rFonts", RPR_ORDER, {
@@ -153,11 +155,11 @@ def _add_rtl_run(p, txt, bold, half_pts, ascii_font, cs_font):
         set_ordered_child(rPr, "b", RPR_ORDER)
         set_ordered_child(rPr, "bCs", RPR_ORDER)
     set_ordered_child(rPr, "sz", RPR_ORDER, {"val": half_pts})
-    set_ordered_child(rPr, "szCs", RPR_ORDER, {"val": half_pts})
+    set_ordered_child(rPr, "szCs", RPR_ORDER, {"val": half_pts_cs})
     set_ordered_child(rPr, "rtl", RPR_ORDER)
     set_ordered_child(rPr, "lang", RPR_ORDER, {"bidi": "fa-IR"})
 
-def _add_ltr_run(p, txt, bold, half_pts, ascii_font, cs_font):
+def _add_ltr_run(p, txt, bold, half_pts, half_pts_cs, ascii_font, cs_font):
     r = p.add_run(txt)
     rPr = r._element.get_or_add_rPr()
     set_ordered_child(rPr, "rFonts", RPR_ORDER, {
@@ -167,7 +169,7 @@ def _add_ltr_run(p, txt, bold, half_pts, ascii_font, cs_font):
         set_ordered_child(rPr, "b", RPR_ORDER)
         set_ordered_child(rPr, "bCs", RPR_ORDER)
     set_ordered_child(rPr, "sz", RPR_ORDER, {"val": half_pts})
-    set_ordered_child(rPr, "szCs", RPR_ORDER, {"val": half_pts})
+    set_ordered_child(rPr, "szCs", RPR_ORDER, {"val": half_pts_cs})
     # NO w:rtl and NO w:cs!
     set_ordered_child(rPr, "lang", RPR_ORDER, {"val": "en-US"})
 

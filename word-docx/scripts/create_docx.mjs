@@ -20,8 +20,9 @@ export class WordDocumentBuilder {
     subject = "",
     creator = "Antigravity Word Skill",
     keywords = "",
-    asciiFont = "Calibri",
-    csFont = "Vazirmatn",
+    fontPreset = "b-nazanin", // "b-nazanin" | "vazirmatn"
+    asciiFont = null,
+    csFont = null,
     codeFont = "Consolas",
     bodySizePt = 11,
     csBodySizePt = null,
@@ -41,16 +42,21 @@ export class WordDocumentBuilder {
     accentColor = "0F766E",
     textColor = "1F2937",
   } = {}) {
+    const isVazirPreset = String(fontPreset).toLowerCase().includes("vazir");
+    const resolvedCsFont = csFont ?? (isVazirPreset ? "Vazirmatn" : "B Nazanin");
+    const resolvedAsciiFont = asciiFont ?? (isVazirPreset ? "Vazirmatn" : "Calibri");
+    const resolvedCsBodySizePt = csBodySizePt ?? (/nazanin/i.test(resolvedCsFont) ? bodySizePt + 2 : bodySizePt);
+
     this.opts = {
       title,
       subject,
       creator,
       keywords,
-      asciiFont,
-      csFont,
+      asciiFont: resolvedAsciiFont,
+      csFont: resolvedCsFont,
       codeFont,
       bodySizePt,
-      csBodySizePt: csBodySizePt ?? bodySizePt,
+      csBodySizePt: resolvedCsBodySizePt,
       langLatin,
       langBidi,
       rtl,
@@ -104,12 +110,12 @@ export class WordDocumentBuilder {
       this.bodyXml.push(
         buildRtlParagraphXml(titleText, {
           styleId: "Title",
-          align: "right",
+          align: "start",
           keepNext: true,
           keepLines: true,
           spaceBefore: 120,
           spaceAfter: subtitleText ? 80 : 240,
-          runOpts: this._runOpts({ sizePt: 22, csSizePt: 22, bold: true, color: this.opts.primaryColor }),
+          runOpts: this._runOpts({ sizePt: 22, bold: true, color: this.opts.primaryColor }),
           segmentOpts: this._segOpts(),
         })
       );
@@ -117,11 +123,11 @@ export class WordDocumentBuilder {
         this.bodyXml.push(
           buildRtlParagraphXml(subtitleText, {
             styleId: "Subtitle",
-            align: "right",
+            align: "start",
             keepNext: true,
             spaceAfter: 280,
             pBdr: `<w:pBdr><w:bottom w:val="single" w:sz="12" w:space="8" w:color="${this.opts.primaryColor}"/></w:pBdr>`,
-            runOpts: this._runOpts({ sizePt: 12, csSizePt: 12, color: "475569" }),
+            runOpts: this._runOpts({ sizePt: 12, color: "475569" }),
             segmentOpts: this._segOpts(),
           })
         );
@@ -163,13 +169,13 @@ export class WordDocumentBuilder {
       this.bodyXml.push(
         buildRtlParagraphXml(text, {
           styleId: `Heading${lvl}`,
-          align: "right",
+          align: "start",
           keepNext: true,
           keepLines: true,
           pageBreakBefore,
           spaceBefore: lvl === 1 ? 280 : 200,
           spaceAfter: 100,
-          runOpts: this._runOpts({ sizePt: sz, csSizePt: sz, bold: true, color }),
+          runOpts: this._runOpts({ sizePt: sz, bold: true, color }),
           segmentOpts: this._segOpts(),
         })
       );
@@ -195,7 +201,7 @@ export class WordDocumentBuilder {
       this.bodyXml.push(
         buildRtlParagraphXml(text, {
           styleId: opts.styleId ?? "Normal",
-          align: opts.align ?? "right",
+          align: opts.align ?? "start",
           keepNext: opts.keepNext ?? false,
           keepLines: opts.keepLines ?? false,
           spaceBefore: opts.spaceBefore ?? 0,
@@ -232,7 +238,7 @@ export class WordDocumentBuilder {
     this.bodyXml.push(
       buildRtlParagraphXml(text, {
         styleId: "Quote",
-        align: "right",
+        align: "start",
         keepLines: true,
         spaceBefore: 120,
         spaceAfter: 160,
@@ -241,7 +247,7 @@ export class WordDocumentBuilder {
         indentEnd: 180,
         pBdr: `<w:pBdr><w:right w:val="single" w:sz="18" w:space="10" w:color="${this.opts.accentColor}"/></w:pBdr>`,
         shadingFill: "F8FAFC",
-        runOpts: this._runOpts({ sizePt: 10.5, csSizePt: 10.5, color: "334155" }),
+        runOpts: this._runOpts({ sizePt: 10.5, color: "334155" }),
         segmentOpts: this._segOpts(),
       })
     );
@@ -284,7 +290,7 @@ export class WordDocumentBuilder {
     this.bodyXml.push(
       buildRtlParagraphXml(text, {
         styleId: "ListParagraph",
-        align: "right",
+        align: "start",
         numPr: { numId: 1, ilvl: level },
         spaceBefore: 0,
         spaceAfter: 80,
@@ -300,7 +306,7 @@ export class WordDocumentBuilder {
     this.bodyXml.push(
       buildRtlParagraphXml(text, {
         styleId: "ListParagraph",
-        align: "right",
+        align: "start",
         numPr: { numId: 2, ilvl: level },
         spaceBefore: 0,
         spaceAfter: 80,
@@ -320,7 +326,7 @@ export class WordDocumentBuilder {
   _buildTableCaptionXml(captionText, seqNum, { captionLabel = "جدول", useSeqField = true } = {}) {
     if (!useSeqField) {
       return buildRtlParagraphXml(captionText, {
-        align: "right",
+        align: "start",
         keepNext: true,
         spaceBefore: 160,
         spaceAfter: 60,
@@ -332,7 +338,8 @@ export class WordDocumentBuilder {
     const rPrRtl = buildRunPropertiesXml(this._runOpts({ kind: "rtl", bold: true, sizePt: 10, color: this.opts.primaryColor }));
     const rPrNum = buildRunPropertiesXml(this._runOpts({ kind: "ltr", bold: true, sizePt: 10, color: this.opts.primaryColor }));
     const cachedNum = this.opts.persianDigits ? normalizePersianRun(String(seqNum), { persianDigits: true }) : String(seqNum);
-    const seqInstr = this.opts.persianDigits ? " SEQ Table \\* hindi " : " SEQ Table \\* ARABIC ";
+    // Word recognizes \* ARABIC cleanly (including localized digits); \* hindi errors in Word
+    const seqInstr = " SEQ Table \\* ARABIC ";
 
     const prefixRun = `<w:r>${rPrRtl}${buildTextXml(`${captionLabel} `)}</w:r>`;
     const seqField = `<w:r>${rPrNum}<w:fldChar w:fldCharType="begin"/></w:r>` +
@@ -347,7 +354,7 @@ export class WordDocumentBuilder {
       segmentOpts: this._segOpts(),
     }).replace(/^<w:p><w:pPr>.*?<\/w:pPr>/, "").replace(/<\/w:p>$/, "");
 
-    return `<w:p><w:pPr><w:keepNext/><w:widowControl/><w:bidi/><w:spacing w:before="160" w:after="60"/><w:jc w:val="right"/></w:pPr>` +
+    return `<w:p><w:pPr><w:keepNext/><w:widowControl/><w:bidi/><w:spacing w:before="160" w:after="60"/><w:jc w:val="start"/></w:pPr>` +
       `${prefixRun}${seqField}${titleRunsXml}</w:p>`;
   }
 
@@ -439,7 +446,7 @@ export class WordDocumentBuilder {
         ? "center"
         : (colType === "ltr" || colType === "code")
           ? "left"
-          : "right";
+          : "start";
       const align = customAlign || defaultAlign;
 
       if (colType === "code" && !hasRtlChars) {
@@ -578,6 +585,8 @@ export class WordDocumentBuilder {
     const { asciiFont, csFont, codeFont, bodySizePt, csBodySizePt, langLatin, langBidi, rtl, primaryColor, textColor } = this.opts;
     const half = String(Math.round(bodySizePt * 2));
     const halfCs = String(Math.round(csBodySizePt * 2));
+    const csDeltaHalf = Math.round((csBodySizePt - bodySizePt) * 2);
+    const szCsHalf = (pt) => String(Math.round(pt * 2) + csDeltaHalf);
     const rFontsBase = `<w:rFonts w:ascii="${escapeXml(asciiFont)}" w:hAnsi="${escapeXml(asciiFont)}" w:cs="${escapeXml(csFont)}" w:eastAsia="${escapeXml(asciiFont)}"/>`;
 
     return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
@@ -603,7 +612,7 @@ export class WordDocumentBuilder {
   <w:style w:type="paragraph" w:default="1" w:styleId="Normal">
     <w:name w:val="Normal"/>
     <w:qFormat/>
-    <w:pPr><w:widowControl/>${rtl ? "<w:bidi/>" : ""}<w:jc w:val="${rtl ? "right" : "left"}"/></w:pPr>
+    <w:pPr><w:widowControl/>${rtl ? "<w:bidi/>" : ""}<w:jc w:val="${rtl ? "start" : "left"}"/></w:pPr>
     <w:rPr>${rFontsBase}<w:sz w:val="${half}"/><w:szCs w:val="${halfCs}"/></w:rPr>
   </w:style>
   <w:style w:type="paragraph" w:styleId="Title">
@@ -612,7 +621,7 @@ export class WordDocumentBuilder {
     <w:next w:val="Normal"/>
     <w:qFormat/>
     <w:pPr><w:keepNext/><w:keepLines/>${rtl ? "<w:bidi/>" : ""}</w:pPr>
-    <w:rPr>${rFontsBase}<w:b/><w:bCs/><w:color w:val="${escapeXml(primaryColor)}"/><w:sz w:val="44"/><w:szCs w:val="44"/></w:rPr>
+    <w:rPr>${rFontsBase}<w:b/><w:bCs/><w:color w:val="${escapeXml(primaryColor)}"/><w:sz w:val="44"/><w:szCs w:val="${szCsHalf(22)}"/></w:rPr>
   </w:style>
   <w:style w:type="paragraph" w:styleId="Subtitle">
     <w:name w:val="Subtitle"/>
@@ -620,7 +629,7 @@ export class WordDocumentBuilder {
     <w:next w:val="Normal"/>
     <w:qFormat/>
     <w:pPr><w:keepNext/>${rtl ? "<w:bidi/>" : ""}</w:pPr>
-    <w:rPr>${rFontsBase}<w:color w:val="475569"/><w:sz w:val="24"/><w:szCs w:val="24"/></w:rPr>
+    <w:rPr>${rFontsBase}<w:color w:val="475569"/><w:sz w:val="24"/><w:szCs w:val="${szCsHalf(12)}"/></w:rPr>
   </w:style>
   <w:style w:type="paragraph" w:styleId="Heading1">
     <w:name w:val="heading 1"/>
@@ -628,7 +637,7 @@ export class WordDocumentBuilder {
     <w:next w:val="Normal"/>
     <w:qFormat/>
     <w:pPr><w:keepNext/><w:keepLines/>${rtl ? "<w:bidi/>" : ""}<w:outlineLvl w:val="0"/></w:pPr>
-    <w:rPr>${rFontsBase}<w:b/><w:bCs/><w:color w:val="${escapeXml(primaryColor)}"/><w:sz w:val="32"/><w:szCs w:val="32"/></w:rPr>
+    <w:rPr>${rFontsBase}<w:b/><w:bCs/><w:color w:val="${escapeXml(primaryColor)}"/><w:sz w:val="32"/><w:szCs w:val="${szCsHalf(16)}"/></w:rPr>
   </w:style>
   <w:style w:type="paragraph" w:styleId="Heading2">
     <w:name w:val="heading 2"/>
@@ -636,7 +645,7 @@ export class WordDocumentBuilder {
     <w:next w:val="Normal"/>
     <w:qFormat/>
     <w:pPr><w:keepNext/><w:keepLines/>${rtl ? "<w:bidi/>" : ""}<w:outlineLvl w:val="1"/></w:pPr>
-    <w:rPr>${rFontsBase}<w:b/><w:bCs/><w:sz w:val="27"/><w:szCs w:val="27"/></w:rPr>
+    <w:rPr>${rFontsBase}<w:b/><w:bCs/><w:sz w:val="27"/><w:szCs w:val="${szCsHalf(13.5)}"/></w:rPr>
   </w:style>
   <w:style w:type="paragraph" w:styleId="Heading3">
     <w:name w:val="heading 3"/>
@@ -644,7 +653,7 @@ export class WordDocumentBuilder {
     <w:next w:val="Normal"/>
     <w:qFormat/>
     <w:pPr><w:keepNext/><w:keepLines/>${rtl ? "<w:bidi/>" : ""}<w:outlineLvl w:val="2"/></w:pPr>
-    <w:rPr>${rFontsBase}<w:b/><w:bCs/><w:sz w:val="24"/><w:szCs w:val="24"/></w:rPr>
+    <w:rPr>${rFontsBase}<w:b/><w:bCs/><w:sz w:val="24"/><w:szCs w:val="${szCsHalf(12)}"/></w:rPr>
   </w:style>
   <w:style w:type="paragraph" w:styleId="ListParagraph">
     <w:name w:val="List Paragraph"/>
@@ -677,7 +686,8 @@ export class WordDocumentBuilder {
   _buildNumberingXml() {
     const { asciiFont, csFont, langBidi } = this.opts;
     const bulletRPr = `<w:rPr><w:rFonts w:ascii="${escapeXml(asciiFont)}" w:hAnsi="${escapeXml(asciiFont)}" w:cs="${escapeXml(csFont)}" w:hint="cs"/><w:rtl/><w:lang w:bidi="${escapeXml(langBidi)}"/></w:rPr>`;
-    const numFmt = this.opts.persianDigits ? "hindiNumbers" : "decimal";
+    // Use decimal; OOXML hindiNumbers renders Devanagari digits in Word
+    const numFmt = "decimal";
     return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <w:numbering xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
   <w:abstractNum w:abstractNumId="1">
@@ -747,11 +757,11 @@ export class WordDocumentBuilder {
 
   _buildHeaderXml() {
     const hdr = buildRtlParagraphXml(this.opts.headerText, {
-      align: "right",
+      align: "start",
       spaceBefore: 0,
       spaceAfter: 60,
       pBdr: '<w:pBdr><w:bottom w:val="single" w:sz="4" w:space="4" w:color="CBD5E1"/></w:pBdr>',
-      runOpts: this._runOpts({ sizePt: 9, csSizePt: 9, color: "64748B" }),
+      runOpts: this._runOpts({ sizePt: 9, color: "64748B" }),
       segmentOpts: this._segOpts(),
     });
     return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>

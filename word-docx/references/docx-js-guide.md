@@ -27,20 +27,21 @@ const doc = new Document({
           font: {
             ascii: "Calibri",
             hAnsi: "Calibri",
-            cs: "Vazirmatn",
+            cs: "B Nazanin",
             eastAsia: "Calibri",
           },
-          size: 22, // 11pt (NOTE: patch_docx_rtl.mjs ensures szCs matches!)
+          size: 22, // 11pt Latin (NOTE: patch_docx_rtl.mjs ensures szCs is synchronized; use 26/13pt for B Nazanin parity!)
           language: { value: "en-US", bidirectional: "fa-IR" },
         },
         paragraph: {
           bidirectional: true,
+          alignment: "start", // ALWAYS "start" with bidirectional: true (never "right")
           spacing: { line: 324, after: 160 }, // 1.35x line height
         },
       },
       heading1: {
         run: {
-          font: { ascii: "Calibri", hAnsi: "Calibri", cs: "Vazirmatn" },
+          font: { ascii: "Calibri", hAnsi: "Calibri", cs: "B Nazanin" },
           size: 36, // 18pt
           bold: true,
           color: "1E3A8A",
@@ -83,8 +84,8 @@ const doc = new Document({
 ## 2. Helper for Mixed Persian + English Paragraphs
 
 Never put mixed Persian and English inside a single `TextRun`. Split spans cleanly:
-- **Persian runs:** `rightToLeft: true`, `font: { ascii: "Calibri", hAnsi: "Calibri", cs: "Vazirmatn", hint: "cs" }`, `language: { bidirectional: "fa-IR" }`
-- **English/Code runs:** **omit `rightToLeft`** (or `rightToLeft: false`), `font: { ascii: "Calibri", hAnsi: "Calibri", cs: "Vazirmatn" }`, `language: { value: "en-US" }`, and append `\u200E` (LRM) if ending with `+`, `-`, `/`, `%`, etc.
+- **Persian runs:** `rightToLeft: true`, `font: { ascii: "Calibri", hAnsi: "Calibri", cs: "B Nazanin", hint: "cs" }`, `language: { bidirectional: "fa-IR" }`
+- **English/Code runs:** **omit `rightToLeft`** (or `rightToLeft: false`), `font: { ascii: "Calibri", hAnsi: "Calibri", cs: "B Nazanin" }`, `language: { value: "en-US" }`, and append `\u200E` (LRM) if ending with `+`, `-`, `/`, `%`, etc.
 
 You can reuse the tokenizer from [../scripts/bidi_text.mjs](../scripts/bidi_text.mjs) (`splitBidiSegments(text)`) to convert any mixed string into clean Persian/English runs automatically!
 
@@ -94,7 +95,7 @@ import { splitBidiSegments } from "../scripts/bidi_text.mjs";
 function makeRtlRuns(text, opts = {}) {
   const {
     asciiFont = "Calibri",
-    csFont = "Vazirmatn",
+    csFont = "B Nazanin",
     codeFont = "Consolas",
     size = 22,
     bold = false,
@@ -142,7 +143,7 @@ function makeRtlRuns(text, opts = {}) {
 - Set `layout: TableLayoutType.FIXED` + `columnWidths: [...]` + explicit `width` on each `TableCell`.
 - Set `margins: { top: 100, bottom: 100, left: 140, right: 140 }` on `Table` (or per-cell padding) so text never touches borders.
 - Set `tableHeader: true` on header `TableRow` and `cantSplit: true` on every `TableRow`.
-- Add a caption paragraph **above** the table with `keepNext: true`, and match each cell's alignment to its data type (RTL right for Persian, LTR left for code/IDs, right for numbers, center for short statuses).
+- Add a caption paragraph **above** the table with `keepNext: true`, and match each cell's alignment to its data type (`AlignmentType.START` + `bidirectional: true` for Persian/numeric RTL cells, `AlignmentType.LEFT` without `bidirectional` for code/IDs, `CENTER` for short statuses; never `AlignmentType.RIGHT` on `bidirectional: true` paragraphs!).
 
 ---
 
@@ -156,6 +157,6 @@ Depending on the `docx` version, some OOXML properties may be missing or incompl
 
 **Always run after packing:**
 ```bash
-node scripts/patch_docx_rtl.mjs draft.docx final.docx --cs-font "Vazirmatn" --ascii-font "Calibri" --lang-bidi "fa-IR"
+node scripts/patch_docx_rtl.mjs draft.docx final.docx --cs-font "B Nazanin" --ascii-font "Calibri" --lang-bidi "fa-IR" --a4
 node scripts/audit_docx.mjs final.docx
 ```

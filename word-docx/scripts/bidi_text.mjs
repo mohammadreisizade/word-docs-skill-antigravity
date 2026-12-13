@@ -163,7 +163,7 @@ export function buildTextXml(text) {
 export function buildRunPropertiesXml({
   kind = "rtl", // "rtl" | "ltr" | "code"
   asciiFont = "Calibri",
-  csFont = "Vazirmatn",
+  csFont = "B Nazanin",
   codeFont = "Consolas",
   sizePt = 11,
   csSizePt = null,
@@ -223,7 +223,7 @@ export function buildRunPropertiesXml({
  */
 export function buildRtlParagraphXml(text, {
   styleId = null,
-  align = "right", // "right" | "start" | "center" | "both" | "left"
+  align = "start", // "start" | "center" | "both" | "end" | "left" ("start" = right in RTL <w:bidi/>)
   keepNext = false,
   keepLines = false,
   pageBreakBefore = false,

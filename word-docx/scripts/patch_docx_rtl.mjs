@@ -9,7 +9,7 @@
  *   node scripts/patch_docx_rtl.mjs <input.docx> <output.docx> [options]
  * Options:
  *   --ascii-font <name>   Latin font (default: Calibri)
- *   --cs-font <name>      Complex Script font (default: Vazirmatn)
+ *   --cs-font <name>      Complex Script font (default: B Nazanin)
  *   --code-font <name>    Monospace font (default: Consolas)
  *   --lang-bidi <code>    BiDi language tag (default: fa-IR)
  *   --a4                  Convert US Letter sectPr to ISO A4 (11906x16838 dxa)
@@ -100,7 +100,7 @@ function syncSzAndBold(rPr) {
 export function patchDocxBuffer(buf, opts = {}) {
   const {
     asciiFont = "Calibri",
-    csFont = "Vazirmatn",
+    csFont = "B Nazanin",
     langLatin = "en-US",
     langBidi = "fa-IR",
     forceA4 = false,
@@ -145,6 +145,10 @@ export function patchDocxBuffer(buf, opts = {}) {
           if (/^(Normal|Heading\d+|Title|Subtitle|ListParagraph)$/i.test(styleId) && !firstChild(pPr, "bidi")) {
             upsertOrderedChild(pPr, PPR_ORDER, el("w:bidi"));
           }
+          const stJc = firstChild(pPr, "jc");
+          if (stJc && firstChild(pPr, "bidi") && stJc.attrs["w:val"] === "right") {
+            stJc.attrs["w:val"] = "start";
+          }
           sortContainerChildren(pPr, PPR_ORDER);
         }
       }
@@ -178,13 +182,23 @@ export function patchDocxBuffer(buf, opts = {}) {
       const hasRtl = RTL_CHAR_RE.test(paraText);
       const pPr = getOrAddChild(pNode, "w:pPr");
 
+      const bidiNode = firstChild(pPr, "bidi");
+      const hasExplicitBidi = Boolean(bidiNode && !["0", "false", "off"].includes(String(bidiNode.attrs["w:val"] ?? "").toLowerCase()));
+
       if (hasRtl) {
-        if (!firstChild(pPr, "bidi")) {
+        if (!bidiNode) {
           upsertOrderedChild(pPr, PPR_ORDER, el("w:bidi"));
         }
         const jc = firstChild(pPr, "jc");
         if (!jc) {
-          upsertOrderedChild(pPr, PPR_ORDER, el("w:jc", { "w:val": "right" }));
+          upsertOrderedChild(pPr, PPR_ORDER, el("w:jc", { "w:val": "start" }));
+        } else if (jc.attrs["w:val"] === "right") {
+          jc.attrs["w:val"] = "start";
+        }
+      } else if (hasExplicitBidi) {
+        const jc = firstChild(pPr, "jc");
+        if (jc && jc.attrs["w:val"] === "right") {
+          jc.attrs["w:val"] = "start";
         }
       }
 
@@ -367,7 +381,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === path.resolve(fileURLToP
     else pos.push(a);
   }
   if (pos.length < 2) {
-    console.error("Usage: node scripts/patch_docx_rtl.mjs <input.docx> <output.docx> [--ascii-font Calibri] [--cs-font Vazirmatn] [--lang-bidi fa-IR] [--a4] [--persian-digits]");
+    console.error("Usage: node scripts/patch_docx_rtl.mjs <input.docx> <output.docx> [--ascii-font Calibri] [--cs-font \"B Nazanin\"] [--lang-bidi fa-IR] [--a4] [--persian-digits]");
     process.exit(2);
   }
   const inBuf = fs.readFileSync(pos[0]);

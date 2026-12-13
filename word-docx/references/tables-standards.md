@@ -40,12 +40,12 @@ Specify conditional formatting cleanly with both modern boolean attributes and t
 
 | Column Data Type | `<w:pPr>` | Alignment (`<w:jc>`) | Notes |
 | :--- | :--- | :--- | :--- |
-| **Persian/Mixed Prose** | `<w:bidi/>` | `right` (or `start`) | Split embedded English runs cleanly (no `<w:rtl/>` on English) |
+| **Persian/Mixed Prose** | `<w:bidi/>` | `start` (never `right`!) | Word flips `w:jc="right"` under `<w:bidi/>`; always use `start` and split embedded English runs cleanly |
 | **Pure English / Code / URL / ID** | **NO `<w:bidi/>`** | `left` | Prevents slashes/colons/paths (`a/b/c`, `C++`) from reordering |
-| **Numbers / Currency / Percentages** | **NO `<w:bidi/>`** (for Latin digits) or `<w:bidi/>` (for Persian digits) | `right` (or decimal tab) | Keep uniform decimal precision (e.g., `12.50` / `1,250.00`) and tabular numerals so digits align vertically! |
+| **Numbers / Currency / Percentages** | `<w:bidi/>` (RTL table) or **NO `<w:bidi/>`** (pure Latin column) | `start` (with `<w:bidi/>`) or `right` (only when NO `<w:bidi/>`) | Keep uniform decimal precision (e.g., `12.50` / `1,250.00`) and tabular numerals so digits align vertically! |
 | **Short Status / Dates / Row `#`** | Match doc direction | `center` | Compact codes (`OK`, `فعال`, `2026-12-13`, `۱۴۰۵/۰۹/۲۲`) |
 
-3. **Align Headers With Their Columns:** A numeric column that is right-aligned should have a right-aligned header; a centered status column should have a centered header; a Persian text column has a right-aligned header; a pure English/code column has a left-aligned header.
+3. **Align Headers With Their Columns:** A numeric column aligns identically with its numbers (`start` in RTL or `right` without `<w:bidi/>`); a centered status column has a centered header; a Persian text column has a `start` (right-edge) header; a pure English/code column has a `left` header.
 4. **Vertical Alignment (`<w:vAlign>`):**
    - Use `top` for multi-line descriptive/prose tables so rows read cleanly along the baseline.
    - Use `center` for compact single-line lookup/comparison/KPI tables.

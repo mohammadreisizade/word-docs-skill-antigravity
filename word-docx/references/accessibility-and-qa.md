@@ -52,7 +52,7 @@
 ## 3. Cross-Renderer Interoperability (Word vs. LibreOffice vs. Google Docs)
 
 1. **Always write explicit `<w:rFonts>` (`ascii`, `hAnsi`, `cs`) on `docDefaults` and styles**—do not rely solely on `theme1.xml` theme pointers, because LibreOffice and Google Docs often ignore `minorBidi`/`minorHAnsi` or fall back to Liberation/DejaVu.
-2. **Always pair `<w:bidi/>` with explicit `<w:jc w:val="right"/>` (or `"start"`)** on RTL paragraphs; LibreOffice Writer occasionally defaults an unaligned `<w:bidi/>` paragraph to left if inherited style alignment conflicts.
+2. **Always pair `<w:bidi/>` with explicit `<w:jc w:val="start"/>`** on RTL paragraphs (never `"right"`, which Word flips under `<w:bidi/>`); LibreOffice Writer also respects `"start"` cleanly with `<w:bidi/>` rather than defaulting to left.
 3. **Always emit `<w:tblGrid>` (`<w:gridCol w:w="..."/>`), `<w:tblW>`, `<w:tblLayout w:type="fixed"/>`, and `<w:tcW>`** so column widths remain identical across Word, LibreOffice, and Google Docs.
 4. **Avoid `LRI`/`RLI`/`FSI` (`U+2066–U+2069`) when targeting older Word/LibreOffice**: use clean run separation (`<w:rtl/>` on Persian runs, omitted on English runs) + `LRM` (`\u200E`) / `RLM` (`\u200F`).
 5. **Use Unicode Persian digits (`۰–۹`) directly in Persian prose** if cross-platform fidelity matters: Word's `Numeral = Context` option is an application-level Windows setting and will NOT affect macOS Word, LibreOffice, or Google Docs consistently.

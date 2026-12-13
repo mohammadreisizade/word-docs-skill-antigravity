@@ -70,7 +70,7 @@ node word-docx/examples/generate_sample_bilingual.mjs sample-output.docx
 
 **2. Repair / harden an existing `.docx` (e.g., from `python-docx`, `docx`, or Pandoc):**
 ```bash
-node word-docx/scripts/patch_docx_rtl.mjs input.docx fixed.docx --ascii-font "Calibri" --cs-font "Vazirmatn" --lang-bidi "fa-IR" --a4
+node word-docx/scripts/patch_docx_rtl.mjs input.docx fixed.docx --ascii-font "Calibri" --cs-font "B Nazanin" --lang-bidi "fa-IR" --a4
 ```
 
 **3. Audit any `.docx` for RTL, font-isolation, schema-order, table, and WCAG issues:**

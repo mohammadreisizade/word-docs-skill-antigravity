@@ -19,7 +19,7 @@ Build production-grade `.docx` documents that render reliably across **Microsoft
 
 ### 1. RTL vs. LTR Separation
 1. **Paragraph base direction (`<w:bidi/>`):** Every RTL paragraph MUST have `<w:bidi/>` inside `<w:pPr>`. Never rely on right alignment (`w:jc="right"`) alone—right-aligned LTR paragraphs scramble mixed Persian/English word order and punctuation.
-2. **Alignment (`<w:jc>`):** In RTL paragraphs, prefer `<w:jc w:val="start"/>` (or `"right"` for explicit right alignment across older renderers; avoid `"both"` when many long English tokens exist unless hyphenation/spacing looks clean). Use `<w:jc w:val="left"/>` with **NO** `<w:bidi/>` for pure English paragraphs, URLs, and code blocks.
+2. **Alignment (`<w:jc>`):** In RTL paragraphs (`<w:bidi/>`), **ALWAYS use `<w:jc w:val="start"/>`**—NEVER physical `<w:jc w:val="right"/>`! In Microsoft Word (`compatibilityMode="15"`), pairing `<w:bidi/>` with `w:jc="right"` flips or breaks alignment (pushing lists, headings, and table cells to the left/center). Avoid `"both"` when many long English tokens exist unless spacing stays clean. Use `<w:jc w:val="left"/>` with **NO** `<w:bidi/>` for pure English paragraphs, URLs, and code blocks.
 3. **Run isolation (`<w:rtl/>` & `<w:cs/>`):**
    - **Persian/Arabic runs:** Add `<w:rtl/>`, `<w:lang w:bidi="fa-IR"/>` (or `"ar-SA"`), and `w:hint="cs"` on `<w:rFonts>`.
    - **Embedded English/code/URL runs inside RTL paragraphs:** **Omit `<w:rtl/>` and `<w:cs/>`!** Tag with `<w:lang w:val="en-US"/>`. Putting `<w:rtl/>` or `<w:cs/>` on Latin runs causes punctuation flips and forces the Complex Script font onto English text.
@@ -31,14 +31,15 @@ Word uses **four independent font slots** inside `<w:rFonts>` (`w:ascii`, `w:hAn
 
 1. **Always set ALL relevant slots explicitly** (`w:ascii`, `w:hAnsi`, `w:cs`, `w:eastAsia`) in `docDefaults`, `Normal`, `Heading 1..N`, and any run override—and **strip conflicting `*Theme` attributes** (`w:asciiTheme`, `w:hAnsiTheme`, `w:cstheme`) when using custom fonts. Otherwise `minorBidi` / `minorHAnsi` in `theme1.xml` overrides your font!
 2. **Keep `w:sz` and `w:szCs` synchronized** (and `w:b` with `w:bCs`). Setting only `w:sz` leaves Persian text at the default 11pt while English jumps to 14pt. Avoid `w:iCs` on Persian fonts unless the font has true italic glyphs.
-3. **Font pairing strategy:**
-   - *Unified dual-script:* `Vazirmatn` (or `Tahoma`, `IRANSansX`) for both `ascii`/`hAnsi` and `cs` (`sz == szCs`).
-   - *Paired fonts:* e.g., `w:cs="Vazirmatn"` (or `"B Nazanin"`) + `w:ascii="Calibri"` / `"Segoe UI"` + `Consolas` for inline code. Adjust `szCs` if metrics differ (e.g., `B Nazanin` 13pt pairs with `Times New Roman` 11pt).
+3. **Unified Persian font policy (Default: `B Nazanin`, or `Vazirmatn`):**
+   - *Standard Persian default:* **`B Nazanin`** for `w:cs` (paired with `Calibri` or `Times New Roman` for `w:ascii`/`w:hAnsi` and `szCs = sz + 2pt`, e.g., `13pt` B Nazanin with `11pt` Latin; `Consolas` for inline code).
+   - *Modern unified alternative:* **`Vazirmatn`** for both `ascii`/`hAnsi` and `cs` (`sz == szCs`, 1:1 parity).
+   - **Never** silently fall back to or substitute `Tahoma`, `Arial`, or `Aptos` unless explicitly requested—keep one unified font system across `docDefaults`, styles, tables, lists, headers, and footers.
    - Never apply a Latin-only font override to an English run without preserving `w:cs` on the run/style—or spaces/punctuation around it will shift fonts.
 
 ### 3. Tables, Lists, and Sections in RTL
-- **Tables (see [references/tables-standards.md](./references/tables-standards.md)):** Put `<w:bidiVisual/>` inside `<w:tblPr>` (first logical column appears on the right), use `<w:tblLayout w:type="fixed"/>` with explicit `<w:tblGrid>` + `<w:tcW>`, set generous `<w:tblCellMar>` (`>=100 dxa` vertical, `>=140 dxa` horizontal), mark header rows with `<w:tblHeader/>` and all rows with `<w:cantSplit/>`, include `<w:tblCaption>`/`<w:tblDescription>` alt text, place dynamic `SEQ` captions **above** tables with `<w:keepNext/>`, avoid merged/nested/layout tables, and match per-column direction/alignment (`right` RTL for Persian, `left` LTR for code/IDs, right/tabular for numbers, `center` for short statuses).
-- **Lists (`numbering.xml`):** Set `<w:lvlJc w:val="right"/>`, `<w:pPr><w:bidi/>...</w:pPr>`, `<w:rPr>` with `w:cs` font for bullets/numbers, and logical indents (`w:start` / `w:hanging`) so bullets sit on the right.
+- **Tables (see [references/tables-standards.md](./references/tables-standards.md)):** Put `<w:bidiVisual/>` inside `<w:tblPr>` (first logical column appears on the right), use `<w:tblLayout w:type="fixed"/>` with explicit `<w:tblGrid>` + `<w:tcW>`, set generous `<w:tblCellMar>` (`>=100 dxa` vertical, `>=140 dxa` horizontal), mark header rows with `<w:tblHeader/>` and all rows with `<w:cantSplit/>`, include `<w:tblCaption>`/`<w:tblDescription>` alt text, place dynamic `SEQ Table \* ARABIC` captions **above** tables with `<w:keepNext/>` (never `\* hindi`), avoid merged/nested/layout tables, and match per-column direction/alignment (`<w:bidi/>` + `w:jc="start"` for Persian/numeric RTL cells, no `<w:bidi/>` + `w:jc="left"` for code/IDs, `center` for short statuses).
+- **Lists (`numbering.xml`):** Set `<w:lvlJc w:val="right"/>`, `<w:numFmt w:val="decimal"/>` (never `hindiNumbers`, which Word renders as Devanagari `१, २, ३`), `<w:pPr><w:bidi/>...</w:pPr>`, `<w:rPr>` with `w:cs` font, logical indents (`w:start` / `w:hanging`), and `<w:jc w:val="start"/>` on every list item paragraph (never `w:jc="right"`, which flips lists left in Word!).
 - **Sections (`<w:sectPr>`):** Use ISO A4 (`w:w="11906" w:h="16838"`) for Persian/international documents (not US Letter default), add `<w:bidi/>` inside `<w:sectPr>` (and `<w:rtlGutter/>` if book-bound), and configure margins, `titlePg`, and headers/footers.
 
 ---
@@ -60,7 +61,7 @@ Read the relevant reference before authoring complex elements:
 ### Step 3: Repair & Harden Existing `.docx` Files (Optional / Post-Build)
 If a `.docx` was generated by `python-docx`, Pandoc, or an LLM template and has font/RTL/schema issues:
 ```bash
-node scripts/patch_docx_rtl.mjs input.docx output.docx --cs-font "Vazirmatn" --ascii-font "Calibri" --lang-bidi "fa-IR"
+node scripts/patch_docx_rtl.mjs input.docx output.docx --cs-font "B Nazanin" --ascii-font "Calibri" --lang-bidi "fa-IR" --a4
 ```
 
 ### Step 4: Mandatory Validation & Audit

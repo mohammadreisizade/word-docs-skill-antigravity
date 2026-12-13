@@ -17,8 +17,7 @@ const doc = new WordDocumentBuilder({
   subject: "مستند دوزبانه راست‌چین با استانداردهای ECMA-376 و WCAG 2.2",
   creator: "تیم مهندسی مستندات",
   keywords: "OOXML, RTL, Persian, BiDi, ECMA-376, WCAG",
-  asciiFont: "Calibri",
-  csFont: "Vazirmatn",
+  fontPreset: "b-nazanin",
   codeFont: "Consolas",
   bodySizePt: 11,
   persianDigits: true,
@@ -52,7 +51,7 @@ doc
     colWidthsDxa: [2400, 3400, 3600],
     headers: ["بخش مستند", "تگ استاندارد XML", "کاربرد اصلی در راست‌چین"],
     rows: [
-      ["پاراگراف فارسی", "<w:bidi/> + w:jc=\"right\"", "تنظیم جریان راست‌به‌چپ کل خط و علائم"],
+      ["پاراگراف فارسی", "<w:bidi/> + w:jc=\"start\"", "تنظیم جریان راست‌به‌چپ کل خط و علائم"],
       ["متن انگلیسی میانی", "w:lang=\"en-US\" (بدون w:rtl)", "جلوگیری از چرخش پرانتزها و تغییر فونت"],
       ["جدول راست‌چین", "<w:bidiVisual/> + <w:tblHeader/>", "چینش ستون اول از راست و تکرار سرستون"],
       ["صفحه‌بندی A4", "<w:pgSz w:w=\"11906\" w:h=\"16838\"/>", "تطابق با استاندارد بین‌المللی ISO 216"],
@@ -75,7 +74,7 @@ doc
   .addHeading(2, "۲.۱. نمونه بلوک کد چپ‌چین (Pure LTR)")
   .addParagraph("بلوک زیر بدون <w:bidi/> و با تراز چپ ساخته شده است تا دستورها جابه‌جا نشوند:")
   .addCodeBlock(
-    'node scripts/patch_docx_rtl.mjs input.docx output.docx --cs-font "Vazirmatn" --a4\n' +
+    'node scripts/patch_docx_rtl.mjs input.docx output.docx --cs-font "B Nazanin" --a4\n' +
     "node scripts/audit_docx.mjs output.docx"
   )
   .addHeading(2, "۲.۲. چک‌لیست دسترس‌پذیری (WCAG 2.2)")
