@@ -49,34 +49,34 @@ export function normalizePersianRun(str, { persianDigits = false, persianPunctua
   return out;
 }
 
-// Matches inline backtick `code`, URLs, or contiguous English/technical/numeric-range tokens.
+// Matches inline backtick `code`, URLs, leading-slash routes, {Placeholders}, or English/technical/numeric-range tokens.
 // Avoids swallowing trailing sentence punctuation (like `.`, `:`, `,`) into LTR tokens.
 const URL_PAT = String.raw`https?:\/\/[^\s\u0600-\u06FF()<>«»،؛؟]*[^\s\u0600-\u06FF()<>«»،؛؟.,:;!?]`;
+const ROUTE_PAT = String.raw`(?:^|(?<=[\s(\[«؛،:：]))\/[A-Za-z0-9._-]+(?:\/[A-Za-z0-9._-]*)*\/?`;
+const PLACEHOLDER_PAT = String.raw`\{[A-Za-z_][A-Za-z0-9_-]*\}(?:[._:/-]?\{?[A-Za-z0-9_-]+\}?)*(?:\.[A-Za-z0-9]+)?`;
 const LATIN_TOKEN = String.raw`[A-Za-z][A-Za-z0-9]*(?:[._:/-][A-Za-z0-9]+)*(?:\+{1,2}|#|\/)?`;
 const CONTIG_WORD = String.raw`[A-Za-z0-9]+(?:[._:/-][A-Za-z0-9]+)*(?:\+{1,2}|#|\/)?`;
 const INLINE_SPAN_RE = new RegExp(
   "(`[^`]+`|" +
   URL_PAT + "|" +
+  ROUTE_PAT + "|" +
+  PLACEHOLDER_PAT + "|" +
   LATIN_TOKEN + "(?:\\s+" + CONTIG_WORD + ")*|" +
   "\\d+[-–/]\\d+(?:[-–/]\\d+)*|" +
   "\\d+(?:\\.\\d+)+%?)",
   "g"
 );
 
-/**
- * Splits mixed RTL text into clean runs:
- * - "rtl": Persian/Arabic text + Persian punctuation
- * - "ltr": Embedded English phrases, URLs, versions, numeric ranges
- * - "code": Inline `code` spans (without backticks)
- */
-export function splitBidiSegments(text, {
-  normalizePersian = true,
-  persianDigitsInProse = false,
-  persianPunctuationInProse = false,
-  protectWeakTrailing = true,
-  anchorEdges = true,
-} = {}) {
-  const input = String(text);
+// Matches paired **bold** inline spans (does not cross newlines; leaves unmatched ** literal)
+const INLINE_BOLD_RE = /\*\*([^\n*]+?(?:\*[^\n*]+?)*)\*\*/g;
+
+function tokenizePlainBidi(input, {
+  normalizePersian,
+  persianDigitsInProse,
+  persianPunctuationInProse,
+  protectWeakTrailing,
+  bold = false,
+}) {
   const segments = [];
   let cursor = 0;
 
@@ -92,24 +92,32 @@ export function splitBidiSegments(text, {
           persianPunctuation: persianPunctuationInProse,
         });
       }
-      segments.push({ kind: "rtl", text: rtlChunk });
+      segments.push({ kind: "rtl", text: rtlChunk, bold });
     }
 
     if (raw.startsWith("`") && raw.endsWith("`") && raw.length >= 2) {
       let codeBody = raw.slice(1, -1);
-      if (protectWeakTrailing && /[+\-/%#]$/.test(codeBody)) {
+      if (protectWeakTrailing && /[+\-/%#{}]$/.test(codeBody)) {
         codeBody += LRM;
       }
-      segments.push({ kind: "code", text: codeBody });
+      if (/^[\/{]/.test(codeBody)) {
+        codeBody = LRM + codeBody;
+      }
+      segments.push({ kind: "code", text: codeBody, bold });
     } else {
       let ltrBody = raw;
-      // Protect ranges like 10-20 or operators like C++ / v2+ / paths ending in /
+      // Protect ranges like 10-20, leading-slash routes (/about), curly placeholders ({Province}), or trailing operators (C++, /).
       if (/^\d+[-–]\d+$/.test(ltrBody)) {
         ltrBody = `${LRM}${ltrBody}${LRM}`;
-      } else if (protectWeakTrailing && /[+\-/%#]$/.test(ltrBody)) {
-        ltrBody += LRM;
+      } else {
+        if (/^[\/{]/.test(ltrBody)) {
+          ltrBody = LRM + ltrBody;
+        }
+        if (protectWeakTrailing && /[+\-/%#{}]$/.test(ltrBody)) {
+          ltrBody += LRM;
+        }
       }
-      segments.push({ kind: "ltr", text: ltrBody });
+      segments.push({ kind: "ltr", text: ltrBody, bold });
     }
     cursor = start + raw.length;
   }
@@ -122,20 +130,89 @@ export function splitBidiSegments(text, {
         persianPunctuation: persianPunctuationInProse,
       });
     }
-    segments.push({ kind: "rtl", text: tail });
+    segments.push({ kind: "rtl", text: tail, bold });
+  }
+
+  return segments;
+}
+
+/**
+ * Splits mixed RTL text into clean runs:
+ * - "rtl": Persian/Arabic text + Persian punctuation
+ * - "ltr": Embedded English phrases, URLs, route paths, {placeholders}, versions, numeric ranges
+ * - "code": Inline `code` spans (without backticks)
+ * Optionally parses paired **bold** spans cleanly across mixed scripts.
+ */
+export function splitBidiSegments(text, {
+  normalizePersian = true,
+  persianDigitsInProse = false,
+  persianPunctuationInProse = false,
+  protectWeakTrailing = true,
+  anchorEdges = true,
+  parseInlineMarkdown = true,
+} = {}) {
+  const input = String(text);
+  const segOpts = {
+    normalizePersian,
+    persianDigitsInProse,
+    persianPunctuationInProse,
+    protectWeakTrailing,
+  };
+
+  let segments = [];
+  if (!parseInlineMarkdown || !input.includes("**")) {
+    segments = tokenizePlainBidi(input, { ...segOpts, bold: false });
+  } else {
+    // Extract backtick `code` spans first so `**inside code**` is never treated as bold markdown
+    const codeMask = [];
+    const masked = input.replace(/`[^`]+`/g, (m) => {
+      const token = `\uE000CODE${codeMask.length}\uE001`;
+      codeMask.push(m);
+      return token;
+    });
+    const unmask = (s) => s.replace(/\uE000CODE(\d+)\uE001/g, (_, idx) => codeMask[Number(idx)]);
+
+    let pos = 0;
+    for (const m of masked.matchAll(INLINE_BOLD_RE)) {
+      if (m.index > pos) {
+        segments.push(...tokenizePlainBidi(unmask(masked.slice(pos, m.index)), { ...segOpts, bold: false }));
+      }
+      segments.push(...tokenizePlainBidi(unmask(m[1]), { ...segOpts, bold: true }));
+      pos = m.index + m[0].length;
+    }
+    if (pos < masked.length) {
+      segments.push(...tokenizePlainBidi(unmask(masked.slice(pos)), { ...segOpts, bold: false }));
+    }
+  }
+
+  // Anchor mid-sentence & trailing neutral closing/punctuation tokens immediately following an LTR/code span (e.g., `(T&M)؟`, `API،`, `report.docx.`)
+  if (anchorEdges && segments.length >= 2) {
+    for (let i = 1; i < segments.length; i++) {
+      const prev = segments[i - 1];
+      const curr = segments[i];
+      if (
+        prev.kind !== "rtl" &&
+        curr.kind === "rtl" &&
+        !curr.text.startsWith(RLM) &&
+        /^\s*[)\]}».,،؛:!؟]+(?=\s|$|[)\]}».,،؛:!؟])/.test(curr.text)
+      ) {
+        curr.text = RLM + curr.text;
+      }
+    }
   }
 
   if (anchorEdges && segments.length > 0) {
     // If RTL paragraph starts with an English/code run, anchor the paragraph edge with RLM
     if (segments[0].kind !== "rtl") {
-      segments.unshift({ kind: "rtl", text: RLM });
+      segments.unshift({ kind: "rtl", text: RLM, bold: false });
     }
     // If RTL paragraph ends with weak/neutral punctuation right after an LTR/code run, anchor it with RLM
     const last = segments[segments.length - 1];
     if (
       segments.length >= 2 &&
       last.kind === "rtl" &&
-      !RTL_CHAR_RE.test(last.text) &&
+      !last.text.startsWith(RLM) &&
+      !/[\u0621-\u064A\u067E\u0686\u0698\u06AF\u06A9\u06CC]/.test(last.text) &&
       /[.،؛:!؟)\]}»]/.test(last.text)
     ) {
       last.text = RLM + last.text;
@@ -235,6 +312,8 @@ export function buildRtlParagraphXml(text, {
   indentEnd = null,
   pBdr = null,
   shadingFill = null,
+  tabsXml = null,
+  bookmarks = null, // { id, name }
   runOpts = {},
   segmentOpts = {},
 } = {}) {
@@ -249,6 +328,7 @@ export function buildRtlParagraphXml(text, {
   }
   if (pBdr) pPr.push(pBdr);
   if (shadingFill) pPr.push(`<w:shd w:val="clear" w:color="auto" w:fill="${escapeXml(shadingFill)}"/>`);
+  if (tabsXml) pPr.push(tabsXml);
   pPr.push("<w:bidi/>");
   if (spaceBefore !== null || spaceAfter !== null || line !== null) {
     const attrs = [];
@@ -267,15 +347,23 @@ export function buildRtlParagraphXml(text, {
 
   const segments = splitBidiSegments(text, segmentOpts);
   const runsXml = segments.map((seg) => {
-    const rPrXml = buildRunPropertiesXml({ ...runOpts, kind: seg.kind });
+    const rPrXml = buildRunPropertiesXml({
+      ...runOpts,
+      bold: Boolean(runOpts.bold || seg.bold),
+      kind: seg.kind,
+    });
     return `<w:r>${rPrXml}${buildTextXml(seg.text)}</w:r>`;
   }).join("");
 
-  return `<w:p><w:pPr>${pPr.join("")}</w:pPr>${runsXml}</w:p>`;
+  const bmStart = bookmarks ? `<w:bookmarkStart w:id="${escapeXml(bookmarks.id)}" w:name="${escapeXml(bookmarks.name)}"/>` : "";
+  const bmEnd = bookmarks ? `<w:bookmarkEnd w:id="${escapeXml(bookmarks.id)}"/>` : "";
+
+  return `<w:p><w:pPr>${pPr.join("")}</w:pPr>${bmStart}${runsXml}${bmEnd}</w:p>`;
 }
 
 /**
- * Builds a pure LTR paragraph (for standalone code blocks, English quotes, URLs).
+ * Builds a pure LTR paragraph (for standalone code blocks, English quotes, URLs, formulas).
+ * Explicitly sets <w:bidi w:val="0"/> so docDefaults/Normal <w:bidi/> never leaks in.
  */
 export function buildLtrParagraphXml(text, {
   styleId = null,
@@ -297,6 +385,7 @@ export function buildLtrParagraphXml(text, {
   pPr.push("<w:widowControl/>");
   if (pBdr) pPr.push(pBdr);
   if (shadingFill) pPr.push(`<w:shd w:val="clear" w:color="auto" w:fill="${escapeXml(shadingFill)}"/>`);
+  pPr.push('<w:bidi w:val="0"/>');
   if (spaceBefore !== null || spaceAfter !== null || line !== null) {
     const attrs = [];
     if (spaceBefore !== null) attrs.push(`w:before="${spaceBefore}"`);

@@ -183,6 +183,7 @@ export function patchDocxBuffer(buf, opts = {}) {
       const pPr = getOrAddChild(pNode, "w:pPr");
 
       const bidiNode = firstChild(pPr, "bidi");
+      const isCodeStyle = /code/i.test(firstChild(pPr, "pStyle")?.attrs?.["w:val"] || "");
       const hasExplicitBidi = Boolean(bidiNode && !["0", "false", "off"].includes(String(bidiNode.attrs["w:val"] ?? "").toLowerCase()));
 
       if (hasRtl) {
@@ -195,6 +196,8 @@ export function patchDocxBuffer(buf, opts = {}) {
         } else if (jc.attrs["w:val"] === "right") {
           jc.attrs["w:val"] = "start";
         }
+      } else if (isCodeStyle) {
+        upsertOrderedChild(pPr, PPR_ORDER, el("w:bidi", { "w:val": "0" }));
       } else if (hasExplicitBidi) {
         const jc = firstChild(pPr, "jc");
         if (jc && jc.attrs["w:val"] === "right") {
@@ -254,6 +257,7 @@ export function patchDocxBuffer(buf, opts = {}) {
           normalizePersian: true,
           persianDigitsInProse: persianDigits,
           anchorEdges: false,
+          parseInlineMarkdown: false,
         });
         for (const seg of segs) {
           const rPrNew = origRPr ? cloneNode(origRPr) : el("w:rPr");

@@ -89,8 +89,10 @@ The Unicode Bidirectional Algorithm (UBA, UAX #9) treats spaces, digits, and pun
    - Put the opening `(` and closing `)` inside the Persian run (or keep the entire `(v2.0)` balanced within an LTR run if both parens belong to an English expression like `(see Section 2)`). Never put `(` in an RTL run and `)` inside an LTR run!
 3. **Hyphenated versions / dates / ranges (`2026-12-13`, `10-20`, `UTF-8`):**
    - Keep `UTF-8` or `2026-12-13` inside a single LTR run (no `<w:rtl/>`); wrap numeric ranges like `10-20` with `\u200E10-20\u200E` so `10` and `20` do not swap visually (`20-10`).
-4. **Slashes & paths (`API/REST`, `src/main.ts`, `https://example.com/a/b`):**
-   - Keep the entire path/URL in a single LTR run (no `<w:rtl/>`), and append `\u200E` if it ends with `/` or a symbol.
+4. **Slashes, route paths, `{Placeholders}`, and `(Term)؟` punctuation:**
+   - Keep full paths, URLs (`https://example.com/a/b`), leading-slash routes (`/about`, `/api/events/`), and `{Template}` filenames (`{Province}_{SubID}.jpg`) in isolated LTR runs prefixed (when starting with `/` or `{`) and suffixed (when ending with `/`, `+`, `-`, `#`, `%`, `}`) with `LRM` (`\u200E`) so `/` and `{` never detach onto the RTL side.
+   - Anchor closing parentheses or Persian punctuation (`؟`, `،`, `؛`, `.`, `:`) immediately following an English/LTR run (e.g., `(T&M)؟`, `(Requirements)`) with a leading `RLM` (`\u200F`) inside the trailing RTL punctuation chunk so `؟` and `)` never flip across line wraps.
+   - Use paired `**bold**` inline spans cleanly (parsed into synchronized `<w:b/><w:bCs/>` runs) so raw markdown asterisks never leak into Word text.
 
 ---
 

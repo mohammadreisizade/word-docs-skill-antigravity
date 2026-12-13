@@ -133,6 +133,8 @@ Define styles cleanly instead of repeating raw formatting on every paragraph:
   - `InlineCode`: Character style (`w:type="character"`), monospace font in **all** slots (`ascii`, `hAnsi`, `cs`), **no `<w:rtl/>`**, subtle shading.
 - `Quote` / `Callout`: Logical start border (`w:pBdr` on `right` in RTL), logical start indent (`w:ind w:start="480"`), soft background shading.
 
-### Dynamic Fields (`PAGE`, `NUMPAGES`, `TOC`)
+### Dynamic Fields (`PAGE`, `NUMPAGES`, `PAGEREF`, `TOC`) & Multi-Section Breaks
 - Always represent Word fields using `w:fldChar` (`begin` -> `instrText` -> `separate` -> cached display text -> `end`) or `<w:fldSimple>`, and set `<w:updateFields w:val="true"/>` in `settings.xml`.
 - For Persian page numbers inside RTL footers: separate the Persian label (`"صفحه "`), the `PAGE` field, `" از "`, and the `NUMPAGES` field into distinct runs inside a `<w:bidi/>` paragraph so Word does not reverse `"از"` and the numbers.
+- **RTL Multi-Level Bookmark TOC (`addTableOfContents`):** Wrap `Heading1`/`Heading2` runs with OOXML bookmarks (`<w:bookmarkStart w:id="..." w:name="_Toc_..."/> ... <w:bookmarkEnd/>`), then build TOC entries with `<w:tabs><w:tab w:val="right" w:leader="dot" w:pos="9400"/></w:tabs>`, internal `<w:hyperlink w:anchor="_Toc_...">`, `<w:tab/>`, and `PAGEREF _Toc_... \h` fields inside `<w:sdt>`.
+- **Mid-Document Portrait ↔ Landscape Section Transitions:** Terminate the outgoing section inside a spacer paragraph's `<w:pPr><w:sectPr>...</w:sectPr></w:pPr>` (repeating `headerReference`, `footerReference`, `<w:bidi/>`, and omitting `<w:titlePg/>` after section 1 so headers/footers remain visible across Landscape pages).

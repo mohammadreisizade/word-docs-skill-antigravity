@@ -18,7 +18,10 @@ Inside `<w:tbl>`, children MUST appear in order:
 
 ### B. Grid Widths, `tblLayout`, and Units
 - **Fixed vs. Autofit:** Use `<w:tblLayout w:type="fixed"/>` paired with explicit `<w:tblW w:w="..." w:type="dxa"/>`, matching `<w:gridCol w:w="..."/>` values, and matching `<w:tcW w:w="..." w:type="dxa"/>` on every cell. This guarantees identical column proportions across **Microsoft Word**, **LibreOffice Writer**, and **Google Docs**.
-- **Available width on ISO A4 (`11906 dxa` wide):** With standard 22–25 mm (`1247–1417 dxa`) margins on both sides, safe table width is **`9072–9412 dxa`** (≈ 16–16.6 cm). Never exceed printable body width!
+- **Available width on ISO A4:**
+  - **Portrait (`11906 dxa` wide):** With standard 22–25 mm (`1247–1417 dxa`) margins, usable table width is **`9072–9412 dxa`** (≈ 16–16.6 cm).
+  - **Landscape (`16838 dxa` wide):** With 22 mm margins, usable table width jumps to **`~14344 dxa`** (≈ 25.3 cm). Switch wide multi-column tables (`>= 5` columns or dense analytical matrices) into an A4 Landscape section (`beginLandscapeSection()` / `landscape: "auto"`), moving the table's preceding heading into the Landscape section so it never strands orphaned on an empty page!
+- **Prevent mid-word header wrapping & orphan multi-page tables:** Keep narrow index columns `>= 800 dxa` for `"ردیف"` or use compact `"کد"` (`~600 dxa`). Only bind Header + Row 0 (or small `<= 5`-row tables) with `<w:keepNext/>`—never set `keepNext` on every row of a multi-page table, which forces Word to kick the whole table onto the next page and orphan the preceding heading.
 - **Grid consistency invariant:** In every `<w:tr>`, the sum of `(gridSpan || 1)` across cells MUST equal the number of `<w:gridCol>` elements in `<w:tblGrid>`, and the sum of `<w:tcW>` widths in every row MUST match total table width.
 - **Row heights (`<w:trHeight>`):** Never use `w:hRule="exact"` for cells containing dynamic or wrapped text—use `atLeast` (or omit `trHeight`) so tall Persian ascenders/descenders or multi-line wrapped text are never clipped!
 

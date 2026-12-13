@@ -76,6 +76,44 @@ export class WordDocumentBuilder {
     this.bodyXml = [];
     this.hyperlinks = [];
     this._tableCount = 0;
+    this._bookmarkId = 1;
+    this._tocEntries = [];
+    this._tocMarkers = [];
+    this._isLandscape = Boolean(landscape);
+    this._sectionIndex = 0;
+    this._lastHeadingIdx = -1;
+  }
+
+  _printableWidthDxa(landscape = this._isLandscape) {
+    const baseW = this.opts.pageSize === "LETTER" ? 12240 : 11906;
+    const baseH = this.opts.pageSize === "LETTER" ? 15840 : 16838;
+    const pageW = landscape ? baseH : baseW;
+    const m = this.opts.marginsMm;
+    return Math.max(4000, pageW - this._mmToDxa(m.left) - this._mmToDxa(m.right) - this._mmToDxa(m.gutter || 0));
+  }
+
+  _flushSection(prevLandscape) {
+    const sectXml = this._buildSectPrXml({ landscape: prevLandscape, includeTitlePg: this._sectionIndex === 0 });
+    this.bodyXml.push(`<w:p><w:pPr>${sectXml}</w:pPr></w:p>`);
+    this._sectionIndex++;
+  }
+
+  beginLandscapeSection() {
+    if (!this._isLandscape) {
+      this._flushSection(false);
+      this._isLandscape = true;
+      this._lastHeadingIdx = -1;
+    }
+    return this;
+  }
+
+  endLandscapeSection() {
+    if (this._isLandscape) {
+      this._flushSection(true);
+      this._isLandscape = false;
+      this._lastHeadingIdx = -1;
+    }
+    return this;
   }
 
   _runOpts(overrides = {}) {
@@ -103,6 +141,149 @@ export class WordDocumentBuilder {
       persianDigitsInProse: this.opts.persianDigits,
       ...overrides,
     };
+  }
+
+  addCoverPage({
+    title = this.opts.title,
+    subtitle = this.opts.subject || null,
+    metadata = [], // [{ label, value }] or ["کلید: مقدار"]
+    confidentiality = null,
+    accentBar = true,
+  } = {}) {
+    this.opts.titlePage = true;
+    const dividerBdr = accentBar
+      ? `<w:pBdr><w:bottom w:val="single" w:sz="18" w:space="12" w:color="${this.opts.accentColor}"/></w:pBdr>`
+      : null;
+
+    if (this.opts.rtl) {
+      this.bodyXml.push(
+        buildRtlParagraphXml(title, {
+          styleId: "Title",
+          align: "start",
+          keepNext: true,
+          keepLines: true,
+          spaceBefore: 960,
+          spaceAfter: 160,
+          pBdr: dividerBdr,
+          runOpts: this._runOpts({ sizePt: 24, bold: true, color: this.opts.primaryColor }),
+          segmentOpts: this._segOpts(),
+        })
+      );
+      if (subtitle) {
+        this.bodyXml.push(
+          buildRtlParagraphXml(subtitle, {
+            styleId: "Subtitle",
+            align: "start",
+            keepNext: true,
+            spaceBefore: 120,
+            spaceAfter: 420,
+            runOpts: this._runOpts({ sizePt: 13, color: "475569" }),
+            segmentOpts: this._segOpts(),
+          })
+        );
+      }
+      if (metadata.length > 0) {
+        this.addKeyValueList(metadata, { spaceAfter: 120, indentStart: 120 });
+      }
+      if (confidentiality) {
+        this.bodyXml.push(
+          buildRtlParagraphXml(confidentiality, {
+            align: "start",
+            keepLines: true,
+            spaceBefore: 360,
+            spaceAfter: 120,
+            runOpts: this._runOpts({ sizePt: 10, color: "64748B" }),
+            segmentOpts: this._segOpts(),
+          })
+        );
+      }
+    } else {
+      this.bodyXml.push(
+        buildLtrParagraphXml(title, {
+          styleId: "Title",
+          align: "left",
+          keepNext: true,
+          keepLines: true,
+          spaceBefore: 960,
+          spaceAfter: 160,
+          pBdr: dividerBdr,
+          runOpts: this._runOpts({ sizePt: 24, bold: true, color: this.opts.primaryColor }),
+        })
+      );
+      if (subtitle) {
+        this.bodyXml.push(
+          buildLtrParagraphXml(subtitle, {
+            styleId: "Subtitle",
+            align: "left",
+            keepNext: true,
+            spaceBefore: 120,
+            spaceAfter: 420,
+            runOpts: this._runOpts({ sizePt: 13, color: "475569" }),
+          })
+        );
+      }
+      if (metadata.length > 0) {
+        this.addKeyValueList(metadata, { spaceAfter: 120, rtl: false });
+      }
+    }
+    this._lastHeadingIdx = -1;
+    return this.addPageBreak();
+  }
+
+  addKeyValueList(items = [], { spaceAfter = 100, indentStart = 0, rtl = this.opts.rtl } = {}) {
+    for (const item of items) {
+      const line = typeof item === "string"
+        ? item
+        : `**${item.label}:** ${item.value ?? ""}`;
+      if (rtl) {
+        this.bodyXml.push(
+          buildRtlParagraphXml(line, {
+            align: "start",
+            keepLines: true,
+            spaceBefore: 40,
+            spaceAfter,
+            line: 324,
+            indentStart: indentStart || null,
+            runOpts: this._runOpts(),
+            segmentOpts: this._segOpts(),
+          })
+        );
+      } else {
+        this.bodyXml.push(
+          buildLtrParagraphXml(typeof item === "string" ? item : `${item.label}: ${item.value ?? ""}`, {
+            align: "left",
+            keepLines: true,
+            spaceBefore: 40,
+            spaceAfter,
+            line: 276,
+            indentLeft: indentStart || null,
+            runOpts: this._runOpts(),
+          })
+        );
+      }
+    }
+    this._lastHeadingIdx = -1;
+    return this;
+  }
+
+  addTableOfContents({
+    title = "فهرست مطالب",
+    maxLevel = 2,
+    includePageBreakAfter = true,
+  } = {}) {
+    const marker = `<!--__WORD_DOCX_TOC_${this._tocMarkers.length}__-->`;
+    this._tocMarkers.push({ marker, title, maxLevel, includePageBreakAfter });
+    this.bodyXml.push(marker);
+    this._lastHeadingIdx = -1;
+    return this;
+  }
+
+  addChapter(text, { subtitle = null, pageBreakBefore = true, divider = true } = {}) {
+    this.addHeading(1, text, { pageBreakBefore, divider });
+    if (subtitle) {
+      this.addParagraph(subtitle, { keepNext: true, spaceAfter: 180, runOpts: { sizePt: 10.5, color: "475569" } });
+    }
+    return this;
   }
 
   addTitle(titleText, subtitleText = null) {
@@ -159,11 +340,22 @@ export class WordDocumentBuilder {
     return this;
   }
 
-  addHeading(level, text, { pageBreakBefore = false } = {}) {
+  addHeading(level, text, { pageBreakBefore = false, divider = false, anchorBookmark = true } = {}) {
     const lvl = Math.min(3, Math.max(1, Number(level)));
     const sizes = { 1: 16, 2: 13.5, 3: 12 };
     const sz = sizes[lvl];
     const color = lvl === 1 ? this.opts.primaryColor : lvl === 2 ? this.opts.accentColor : this.opts.textColor;
+    const pBdr = divider
+      ? `<w:pBdr><w:bottom w:val="single" w:sz="6" w:space="6" w:color="CBD5E1"/></w:pBdr>`
+      : null;
+
+    let bookmarks = null;
+    if (anchorBookmark) {
+      const id = String(this._bookmarkId++);
+      const bmName = `_Toc_H${id}`;
+      bookmarks = { id, name: bmName };
+      this._tocEntries.push({ level: lvl, text: String(text), bmName });
+    }
 
     if (this.opts.rtl || RTL_CHAR_RE.test(text)) {
       this.bodyXml.push(
@@ -173,8 +365,10 @@ export class WordDocumentBuilder {
           keepNext: true,
           keepLines: true,
           pageBreakBefore,
+          pBdr,
+          bookmarks,
           spaceBefore: lvl === 1 ? 280 : 200,
-          spaceAfter: 100,
+          spaceAfter: divider ? 160 : 100,
           runOpts: this._runOpts({ sizePt: sz, bold: true, color }),
           segmentOpts: this._segOpts(),
         })
@@ -187,22 +381,26 @@ export class WordDocumentBuilder {
           keepNext: true,
           keepLines: true,
           spaceBefore: lvl === 1 ? 280 : 200,
-          spaceAfter: 100,
+          spaceAfter: divider ? 160 : 100,
           runOpts: this._runOpts({ sizePt: sz, bold: true, color }),
         })
       );
     }
+    this._lastHeadingIdx = this.bodyXml.length - 1;
     return this;
   }
 
   addParagraph(text, opts = {}) {
     const useRtl = opts.rtl ?? (this.opts.rtl || RTL_CHAR_RE.test(text));
+    const trimmed = String(text).trim();
+    // Auto-keep short lead-in labels ending with colon attached to the following list or table
+    const autoKeepNext = opts.keepNext ?? (/[:：]\s*$/.test(trimmed) && trimmed.length <= 160);
     if (useRtl) {
       this.bodyXml.push(
         buildRtlParagraphXml(text, {
           styleId: opts.styleId ?? "Normal",
           align: opts.align ?? "start",
-          keepNext: opts.keepNext ?? false,
+          keepNext: autoKeepNext,
           keepLines: opts.keepLines ?? false,
           spaceBefore: opts.spaceBefore ?? 0,
           spaceAfter: opts.spaceAfter ?? 140,
@@ -218,7 +416,7 @@ export class WordDocumentBuilder {
         buildLtrParagraphXml(text, {
           styleId: opts.styleId ?? "Normal",
           align: opts.align ?? "left",
-          keepNext: opts.keepNext ?? false,
+          keepNext: autoKeepNext,
           keepLines: opts.keepLines ?? false,
           spaceBefore: opts.spaceBefore ?? 0,
           spaceAfter: opts.spaceAfter ?? 140,
@@ -227,11 +425,118 @@ export class WordDocumentBuilder {
         })
       );
     }
+    this._lastHeadingIdx = -1;
     return this;
   }
 
   addLtrParagraph(text, opts = {}) {
     return this.addParagraph(text, { ...opts, rtl: false, align: opts.align ?? "left" });
+  }
+
+  addCallout({ title = null, body, variant = "recommendation" } = {}) {
+    const palette = variant === "warning"
+      ? { border: "B45309", fill: "FFFBEB", titleColor: "92400E" }
+      : variant === "info"
+        ? { border: this.opts.accentColor, fill: "F0FDFA", titleColor: this.opts.accentColor }
+        : { border: this.opts.primaryColor, fill: "F1F5F9", titleColor: this.opts.primaryColor };
+    const pBdr = `<w:pBdr><w:right w:val="single" w:sz="24" w:space="10" w:color="${palette.border}"/></w:pBdr>`;
+    const paragraphs = Array.isArray(body) ? body : String(body ?? "").split(/\n+/).filter(Boolean);
+
+    if (title) {
+      this.bodyXml.push(
+        buildRtlParagraphXml(title, {
+          styleId: "Quote",
+          align: "start",
+          keepNext: paragraphs.length > 0,
+          keepLines: true,
+          spaceBefore: 140,
+          spaceAfter: paragraphs.length > 0 ? 40 : 160,
+          line: 312,
+          indentStart: 240,
+          indentEnd: 160,
+          pBdr,
+          shadingFill: palette.fill,
+          runOpts: this._runOpts({ bold: true, sizePt: 10.5, color: palette.titleColor }),
+          segmentOpts: this._segOpts(),
+        })
+      );
+    }
+    paragraphs.forEach((pText, idx) => {
+      const isFirst = !title && idx === 0;
+      const isLast = idx === paragraphs.length - 1;
+      this.bodyXml.push(
+        buildRtlParagraphXml(pText, {
+          styleId: "Quote",
+          align: "start",
+          keepNext: !isLast && idx === 0 && paragraphs.length <= 3,
+          keepLines: true,
+          spaceBefore: isFirst ? 140 : 0,
+          spaceAfter: isLast ? 160 : 60,
+          line: 312,
+          indentStart: 240,
+          indentEnd: 160,
+          pBdr,
+          shadingFill: palette.fill,
+          runOpts: this._runOpts({ sizePt: 10, color: "334155" }),
+          segmentOpts: this._segOpts(),
+        })
+      );
+    });
+    this._lastHeadingIdx = -1;
+    return this;
+  }
+
+  addCheckboxItem(text, { checked = false, level = 0, asBullet = true } = {}) {
+    const box = checked ? "☑" : "☐";
+    const fullText = `${box} ${String(text ?? "").replace(/^(?:☑|☐|\[[xX\s]?\]\s*)/, "")}`;
+    this.bodyXml.push(
+      buildRtlParagraphXml(fullText, {
+        styleId: "ListParagraph",
+        align: "start",
+        numPr: asBullet ? { numId: 1, ilvl: level } : null,
+        indentStart: asBullet ? null : (360 + level * 360),
+        spaceBefore: 0,
+        spaceAfter: 80,
+        line: 324,
+        runOpts: this._runOpts(),
+        segmentOpts: this._segOpts(),
+      })
+    );
+    this._lastHeadingIdx = -1;
+    return this;
+  }
+
+  addFormulaBlock(expression) {
+    const bdr = `<w:pBdr>` +
+      `<w:top w:val="single" w:sz="4" w:space="6" w:color="CBD5E1"/>` +
+      `<w:left w:val="single" w:sz="4" w:space="8" w:color="CBD5E1"/>` +
+      `<w:bottom w:val="single" w:sz="4" w:space="6" w:color="CBD5E1"/>` +
+      `<w:right w:val="single" w:sz="4" w:space="8" w:color="CBD5E1"/>` +
+      `</w:pBdr>`;
+    this.bodyXml.push(
+      buildLtrParagraphXml(String(expression ?? ""), {
+        align: "center",
+        keepLines: true,
+        spaceBefore: 100,
+        spaceAfter: 140,
+        line: 276,
+        indentLeft: 180,
+        pBdr: bdr,
+        shadingFill: "F8FAFC",
+        runOpts: {
+          kind: "code",
+          codeFont: this.opts.codeFont,
+          asciiFont: this.opts.codeFont,
+          csFont: this.opts.codeFont,
+          sizePt: 10,
+          csSizePt: 10,
+          color: "0F172A",
+          langLatin: this.opts.langLatin,
+        },
+      })
+    );
+    this._lastHeadingIdx = -1;
+    return this;
   }
 
   addQuote(text) {
@@ -280,9 +585,11 @@ export class WordDocumentBuilder {
     this.bodyXml.push(
       `<w:p><w:pPr><w:pStyle w:val="CodeBlock"/><w:keepLines/><w:widowControl/>${bdr}` +
       `<w:shd w:val="clear" w:color="auto" w:fill="F8FAFC"/>` +
+      `<w:bidi w:val="0"/>` +
       `<w:spacing w:before="120" w:after="160" w:line="264" w:lineRule="auto"/>` +
       `<w:ind w:left="180" w:right="180"/><w:jc w:val="left"/></w:pPr>${inner}</w:p>`
     );
+    this._lastHeadingIdx = -1;
     return this;
   }
 
@@ -369,6 +676,7 @@ export class WordDocumentBuilder {
     vAlign = null, // "top" | "center" (auto-picks "top" for long text cells if null)
     cellMarginsDxa = { top: 100, left: 140, bottom: 100, right: 140 },
     keepWithNextRows = false,
+    landscape = "auto", // "auto" (switches to Landscape when colCount >= 5) | true | false
     caption = "",
     captionLabel = "جدول",
     useSeqField = true,
@@ -376,10 +684,39 @@ export class WordDocumentBuilder {
   } = {}) {
     this._tableCount++;
     const colCount = headers.length || (rows[0]?.length ?? 1);
-    const totalWidth = 9400; // Fits inside A4 (11906 - 2*1247 margins)
-    const widths = colWidthsDxa && colWidthsDxa.length === colCount
-      ? colWidthsDxa
-      : Array(colCount).fill(Math.floor(totalWidth / colCount));
+    const wantsLandscape = !this.opts.landscape && (
+      landscape === true || (landscape === "auto" && colCount >= 5)
+    );
+    let tempLandscapeActive = false;
+    let pulledHeadingXml = null;
+
+    if (wantsLandscape && !this._isLandscape) {
+      // Keep immediately preceding heading attached inside the Landscape section so it never strands orphaned on an empty Portrait page!
+      if (this._lastHeadingIdx === this.bodyXml.length - 1 && this._lastHeadingIdx >= 0) {
+        pulledHeadingXml = this.bodyXml.pop();
+      }
+      this.beginLandscapeSection();
+      tempLandscapeActive = true;
+      if (pulledHeadingXml) {
+        this.bodyXml.push(pulledHeadingXml);
+      }
+    }
+
+    const totalWidth = this._printableWidthDxa();
+    let widths;
+    if (colWidthsDxa && colWidthsDxa.length === colCount) {
+      const providedSum = colWidthsDxa.reduce((a, b) => a + b, 0);
+      // Proportionally scale custom widths if they were authored for Portrait (~9400) inside Landscape (~14300)
+      if (this._isLandscape && providedSum > 0 && providedSum <= 9800) {
+        widths = colWidthsDxa.map((w) => Math.round((w / providedSum) * totalWidth));
+        const delta = totalWidth - widths.reduce((a, b) => a + b, 0);
+        widths[widths.length - 1] += delta;
+      } else {
+        widths = colWidthsDxa;
+      }
+    } else {
+      widths = Array(colCount).fill(Math.floor(totalWidth / colCount));
+    }
     const sumW = widths.reduce((a, b) => a + b, 0);
 
     const resolvedColTypes = Array.from({ length: colCount }, (_, i) => {
@@ -547,7 +884,8 @@ export class WordDocumentBuilder {
           `<w:vAlign w:val="${autoVAlign}"/>` +
           `</w:tcPr>`;
 
-        const keepNextCell = keepWithNextRows && !isLast;
+        // Keep header + first data row bound, or small <= 5 row tables; never bind all rows of multi-page tables (causes orphan headings!)
+        const keepNextCell = keepWithNextRows && !isLast && (rows.length <= 5 || isHeader || rowIdx === 0);
         const pXml = makeCellParagraph(cellObj.text, colType, isHeader || isTotal || Boolean(cellObj.bold), textColor, keepNextCell, cellObj.align);
         tcs.push(`<w:tc>${tcPr}${pXml}</w:tc>`);
         colPtr += span;
@@ -572,8 +910,13 @@ export class WordDocumentBuilder {
     }
 
     this.bodyXml.push(`<w:tbl>${tblPr}<w:tblGrid>${gridCols}</w:tblGrid>${allRows.join("")}</w:tbl>`);
-    // Small post-table spacing paragraph
-    this.bodyXml.push('<w:p><w:pPr><w:spacing w:before="0" w:after="120"/></w:pPr></w:p>');
+    if (tempLandscapeActive) {
+      this.endLandscapeSection();
+    } else {
+      // Small post-table spacing paragraph
+      this.bodyXml.push('<w:p><w:pPr><w:spacing w:before="0" w:after="120"/></w:pPr></w:p>');
+    }
+    this._lastHeadingIdx = -1;
     return this;
   }
 
@@ -671,6 +1014,27 @@ export class WordDocumentBuilder {
     <w:basedOn w:val="Normal"/>
     <w:pPr><w:keepLines/><w:bidi w:val="0"/><w:jc w:val="left"/></w:pPr>
     <w:rPr><w:rFonts w:ascii="${escapeXml(codeFont)}" w:hAnsi="${escapeXml(codeFont)}" w:cs="${escapeXml(codeFont)}" w:eastAsia="${escapeXml(codeFont)}"/><w:sz w:val="19"/><w:szCs w:val="19"/></w:rPr>
+  </w:style>
+  <w:style w:type="paragraph" w:styleId="TOC1">
+    <w:name w:val="toc 1"/>
+    <w:basedOn w:val="Normal"/>
+    <w:next w:val="Normal"/>
+    <w:pPr>${rtl ? "<w:bidi/>" : ""}<w:spacing w:before="120" w:after="60"/><w:jc w:val="${rtl ? "start" : "left"}"/></w:pPr>
+    <w:rPr>${rFontsBase}<w:b/><w:bCs/><w:sz w:val="${half}"/><w:szCs w:val="${halfCs}"/></w:rPr>
+  </w:style>
+  <w:style w:type="paragraph" w:styleId="TOC2">
+    <w:name w:val="toc 2"/>
+    <w:basedOn w:val="Normal"/>
+    <w:next w:val="Normal"/>
+    <w:pPr>${rtl ? "<w:bidi/>" : ""}<w:spacing w:before="20" w:after="40"/><w:ind w:start="360"/><w:jc w:val="${rtl ? "start" : "left"}"/></w:pPr>
+    <w:rPr>${rFontsBase}<w:sz w:val="${Math.max(18, Number(half) - 2)}"/><w:szCs w:val="${Math.max(20, Number(halfCs) - 2)}"/></w:rPr>
+  </w:style>
+  <w:style w:type="paragraph" w:styleId="TOC3">
+    <w:name w:val="toc 3"/>
+    <w:basedOn w:val="Normal"/>
+    <w:next w:val="Normal"/>
+    <w:pPr>${rtl ? "<w:bidi/>" : ""}<w:spacing w:before="0" w:after="20"/><w:ind w:start="720"/><w:jc w:val="${rtl ? "start" : "left"}"/></w:pPr>
+    <w:rPr>${rFontsBase}<w:sz w:val="${Math.max(16, Number(half) - 4)}"/><w:szCs w:val="${Math.max(18, Number(halfCs) - 4)}"/></w:rPr>
   </w:style>
   <w:style w:type="table" w:default="1" w:styleId="TableNormal">
     <w:name w:val="Normal Table"/>
@@ -796,12 +1160,78 @@ export class WordDocumentBuilder {
 </w:ftr>`;
   }
 
-  _buildSectPrXml() {
+  _buildTocXml({ title = "فهرست مطالب", maxLevel = 2, includePageBreakAfter = true } = {}) {
+    const tocTabPos = Math.max(4000, this._printableWidthDxa(false) - 12);
+    // Word aligns page numbers cleanly inside printable margin up to tocTabPos with w:val="right" in both RTL & LTR
+    const tabsXml = `<w:tabs><w:tab w:val="right" w:leader="dot" w:pos="${tocTabPos}"/></w:tabs>`;
+
+    const items = this._tocEntries.filter((e) => e.level <= maxLevel);
+    const titlePara = this.opts.rtl
+      ? buildRtlParagraphXml(title, {
+          styleId: "Heading1",
+          align: "start",
+          keepNext: true,
+          keepLines: true,
+          pBdr: `<w:pBdr><w:bottom w:val="single" w:sz="6" w:space="6" w:color="CBD5E1"/></w:pBdr>`,
+          spaceBefore: 120,
+          spaceAfter: 180,
+          runOpts: this._runOpts({ sizePt: 16, bold: true, color: this.opts.primaryColor }),
+          segmentOpts: this._segOpts(),
+        })
+      : buildLtrParagraphXml(title, {
+          styleId: "Heading1",
+          align: "left",
+          keepNext: true,
+          spaceBefore: 120,
+          spaceAfter: 180,
+          runOpts: this._runOpts({ sizePt: 16, bold: true, color: this.opts.primaryColor }),
+        });
+
+    const entryParas = items.map((entry) => {
+      const isL1 = entry.level === 1;
+      const sz = isL1 ? this.opts.bodySizePt : Math.max(9.5, this.opts.bodySizePt - 1);
+      const rPrEntry = this._runOpts({
+        bold: isL1,
+        sizePt: sz,
+        color: isL1 ? this.opts.textColor : "334155",
+      });
+      const baseP = buildRtlParagraphXml(entry.text, {
+        styleId: `TOC${Math.min(3, entry.level)}`,
+        align: "start",
+        spaceBefore: isL1 ? 80 : 20,
+        spaceAfter: isL1 ? 40 : 20,
+        indentStart: entry.level === 1 ? 0 : entry.level === 2 ? 320 : 640,
+        tabsXml,
+        runOpts: rPrEntry,
+        segmentOpts: this._segOpts(),
+      });
+      // Wrap title runs inside internal bookmark <w:hyperlink> and append <w:tab/> + dynamic PAGEREF field
+      const rPrTab = buildRunPropertiesXml({ ...rPrEntry, kind: this.opts.rtl ? "rtl" : "ltr", bold: isL1 });
+      const rPrPage = buildRunPropertiesXml({ ...rPrEntry, kind: "ltr", bold: isL1 });
+      const tabAndPageRef = `<w:r>${rPrTab}<w:tab/></w:r>` +
+        `<w:r>${rPrPage}<w:fldChar w:fldCharType="begin"/></w:r>` +
+        `<w:r>${rPrPage}<w:instrText xml:space="preserve"> PAGEREF ${escapeXml(entry.bmName)} \\h </w:instrText></w:r>` +
+        `<w:r>${rPrPage}<w:fldChar w:fldCharType="separate"/></w:r>` +
+        `<w:r>${rPrPage}<w:t>1</w:t></w:r>` +
+        `<w:r>${rPrPage}<w:fldChar w:fldCharType="end"/></w:r>`;
+
+      const splitIdx = baseP.indexOf("</w:pPr>");
+      const pPrPart = baseP.slice(0, splitIdx + "</w:pPr>".length);
+      const runsPart = baseP.slice(splitIdx + "</w:pPr>".length, -"</w:p>".length);
+      return `${pPrPart}<w:hyperlink w:anchor="${escapeXml(entry.bmName)}" w:history="1">${runsPart}${tabAndPageRef}</w:hyperlink></w:p>`;
+    });
+
+    const sdtBody = [titlePara, ...entryParas].join("\n    ");
+    const sdtXml = `<w:sdt><w:sdtPr><w:docPartObj><w:docPartGallery w:val="Table of Contents"/><w:docPartUnique/></w:docPartObj></w:sdtPr><w:sdtContent>\n    ${sdtBody}\n    </w:sdtContent></w:sdt>`;
+    return includePageBreakAfter ? `${sdtXml}\n    <w:p><w:r><w:br w:type="page"/></w:r></w:p>` : sdtXml;
+  }
+
+  _buildSectPrXml({ landscape = this._isLandscape, includeTitlePg = (this._sectionIndex === 0) } = {}) {
     let w = this.opts.pageSize === "LETTER" ? 12240 : 11906;
     let h = this.opts.pageSize === "LETTER" ? 15840 : 16838;
-    if (this.opts.landscape) [w, h] = [h, w];
+    if (landscape) [w, h] = [h, w];
     const m = this.opts.marginsMm;
-    const pgSz = `<w:pgSz w:w="${w}" w:h="${h}"${this.opts.landscape ? ' w:orient="landscape"' : ""}/>`;
+    const pgSz = `<w:pgSz w:w="${w}" w:h="${h}"${landscape ? ' w:orient="landscape"' : ""}/>`;
     const pgMar = `<w:pgMar w:top="${this._mmToDxa(m.top)}" w:right="${this._mmToDxa(m.right)}" ` +
       `w:bottom="${this._mmToDxa(m.bottom)}" w:left="${this._mmToDxa(m.left)}" ` +
       `w:header="${this._mmToDxa(m.header)}" w:footer="${this._mmToDxa(m.footer)}" ` +
@@ -813,7 +1243,7 @@ export class WordDocumentBuilder {
       pgSz +
       pgMar +
       `<w:cols w:space="720"/>` +
-      (this.opts.titlePage ? "<w:titlePg/>" : "") +
+      (includeTitlePg && this.opts.titlePage ? "<w:titlePg/>" : "") +
       (this.opts.rtl ? "<w:bidi/>" : "") +
       (this.opts.rtlGutter ? "<w:rtlGutter/>" : "") +
       `</w:sectPr>`;
@@ -821,6 +1251,10 @@ export class WordDocumentBuilder {
 
   buildBuffer() {
     const nowIso = new Date().toISOString().replace(/\.\d{3}Z$/, "Z");
+    const expandedBody = this.bodyXml.map((item) => {
+      const m = this._tocMarkers.find((tm) => tm.marker === item);
+      return m ? this._buildTocXml(m) : item;
+    });
 
     const contentTypes = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
@@ -876,8 +1310,8 @@ export class WordDocumentBuilder {
 <w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"
   xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
   <w:body>
-    ${this.bodyXml.join("\n    ")}
-    ${this._buildSectPrXml()}
+    ${expandedBody.join("\n    ")}
+    ${this._buildSectPrXml({ landscape: this._isLandscape, includeTitlePg: this._sectionIndex === 0 })}
   </w:body>
 </w:document>`;
 

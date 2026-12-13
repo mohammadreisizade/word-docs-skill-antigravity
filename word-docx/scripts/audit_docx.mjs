@@ -294,8 +294,9 @@ export function auditDocxBuffer(buf) {
       const hasRtlChars = RTL_CHAR_RE.test(paraText);
       const hasDrawing = childElements(pNode, "r").some((r) => firstChild(r, "drawing"));
       const hasBr = childElements(pNode, "r").some((r) => firstChild(r, "br"));
+      const hasSectPr = Boolean(pPr && firstChild(pPr, "sectPr"));
 
-      if (!paraText.trim() && !hasDrawing && !hasBr && partName === "word/document.xml") {
+      if (!paraText.trim() && !hasDrawing && !hasBr && !hasSectPr && partName === "word/document.xml") {
         consecutiveEmptyParas++;
         if (consecutiveEmptyParas === 2) {
           addWarning(
@@ -415,6 +416,18 @@ export function auditDocxBuffer(buf) {
           addWarning(
             "BIDI_WEAK_OPERATOR_NO_LRM",
             `Token like C++/C# inside RTL paragraph lacks trailing LRM (\\u200E) and may visually flip.`,
+            loc
+          );
+        }
+
+        // Unparsed inline markdown asterisks in non-code runs
+        const isCodePara = /code/i.test(styleId || "");
+        const rFontName = rPr ? (firstChild(rPr, "rFonts")?.attrs?.["w:ascii"] || "") : "";
+        const isMonoFont = /(consolas|courier|cascadia|fira\s*code|jetbrains|monaco|menlo)/i.test(rFontName);
+        if (!isCodePara && !isMonoFont && /\*\*[^*\n]{2,}\*\*/.test(rText)) {
+          addWarning(
+            "TYPO_RAW_MARKDOWN_SYNTAX",
+            `Literal "**bold**" markdown syntax leaked into Word run ("${rText.slice(0, 40)}"); convert to bold <w:b/>+<w:bCs/> runs.`,
             loc
           );
         }
@@ -600,6 +613,62 @@ export function auditDocxBuffer(buf) {
       }
       if (sawLegacyHMerge) {
         addWarning("A11Y_TABLE_LEGACY_HMERGE", "Table uses deprecated <w:hMerge>; replace with <w:gridSpan>.", loc);
+      }
+
+      // Check narrow header columns likely to split Persian words mid-character
+      if (rows.length > 0) {
+        const hdrCells = childElements(rows[0], "tc");
+        for (const hTc of hdrCells) {
+          const hTcPr = firstChild(hTc, "tcPr");
+          const hW = Number(firstChild(hTcPr || {}, "tcW")?.attrs?.["w:w"] || 0);
+          const hWords = getTextContent(hTc).trim().split(/\s+/).filter(Boolean);
+          const longRtlWord = hWords.find((w) => RTL_CHAR_RE.test(w) && w.replace(/[\u200c\u200e\u200f]/g, "").length >= 4);
+          if (hW > 0 && hW < 780 && longRtlWord) {
+            addWarning(
+              "TBL_NARROW_COLUMN_WRAP",
+              `Header column width (${hW} dxa) is too narrow for "${longRtlWord}" and risks mid-word wrapping; widen to >=800 dxa or use short label like "کد".`,
+              loc
+            );
+          }
+        }
+      }
+
+      // Determine active section width for this table (only in document.xml)
+      if (partName === "word/document.xml" && gridColCount >= 5) {
+        const docBody = firstChild(firstChild(root, "document") || root, "body");
+        if (docBody) {
+          let activePgW = 0;
+          let seenTarget = false;
+          for (const bCh of docBody.children || []) {
+            if (bCh === tblNode) seenTarget = true;
+            if (bCh.type === "element" && localName(bCh.name) === "p") {
+              const bPPr = firstChild(bCh, "pPr");
+              const midSect = bPPr ? firstChild(bPPr, "sectPr") : null;
+              if (midSect && seenTarget) {
+                activePgW = Number(firstChild(midSect, "pgSz")?.attrs?.["w:w"] || 0);
+                break;
+              }
+            }
+            if (bCh.type === "element" && localName(bCh.name) === "sectPr" && seenTarget) {
+              activePgW = Number(firstChild(bCh, "pgSz")?.attrs?.["w:w"] || 0);
+              break;
+            }
+          }
+          if (activePgW > 0 && activePgW < 13000) {
+            const narrowProseCols = gridCols.filter((g, gi) => {
+              const gw = Number(g.attrs?.["w:w"] || 0);
+              if (gw <= 0 || gw >= 1500) return false;
+              return rows.some((r) => getTextContent(childElements(r, "tc")[gi] || {}).trim().length > 15);
+            });
+            if (narrowProseCols.length > 0) {
+              addWarning(
+                "TBL_WIDE_PORTRAIT_CANDIDATE",
+                `Table has ${gridColCount} columns with narrow prose cells inside a Portrait section (${activePgW} dxa wide); consider switching this table to Landscape A4 (16838 dxa).`,
+                loc
+              );
+            }
+          }
+        }
       }
     });
 
