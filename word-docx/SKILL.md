@@ -71,4 +71,11 @@ node scripts/audit_docx.mjs output.docx
 Verify:
 - Exit code `0` (zero errors: valid ZIP/OPC parts, XML well-formedness, strict OOXML child sequence order in `pPr`/`rPr`/`tblPr`/`sectPr`/`settings`, no RTL/font violations).
 - Review any warnings (e.g., missing document `dc:title`, missing image alt text, skipped heading levels, unstyled spacer paragraphs, US Letter instead of A4, mixed runs lacking isolation).
-- When LibreOffice or Microsoft Word is available, visually inspect converted page images or open the `.docx` to confirm line wrapping, brackets, and page breaks.
+
+### Step 5: Optional Visual PDF Preview (Prevent Word COM Hangs!)
+Only render a PDF preview if visual inspection is explicitly requested or layout complexity warrants it:
+- **NEVER** run ad-hoc `New-Object -ComObject Word.Application` with bare `$doc.Close()` / `$word.Quit()`: because `<w:updateFields w:val="true"/>` marks fields dirty on open, bare `Close()`/`Quit()` hangs indefinitely on hidden save/Normal.dotm prompts and leaves zombie `WINWORD.EXE` processes blocking the terminal.
+- **Instead, always use the timeout-guarded helper** (prefers LibreOffice headless, otherwise runs Word COM with `ExportAsFixedFormat`, `$doc.Saved = $true`, `wdDoNotSaveChanges = 0`, strict timeout, and orphan cleanup):
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/export_pdf.ps1 -InputPath output.docx -OutputPath preview.pdf
+```

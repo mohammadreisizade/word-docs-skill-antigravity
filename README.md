@@ -40,6 +40,7 @@ A self-contained, zero-dependency Agent Skill (and standalone Node.js CLI toolki
 │   │   ├── bidi_text.mjs                       # Mixed Persian/English segmenter & XML helpers
 │   │   ├── patch_docx_rtl.mjs                  # Post-processor to fix existing .docx files
 │   │   ├── audit_docx.mjs                      # OOXML, BiDi, font & accessibility auditor
+│   │   ├── export_pdf.ps1                      # Timeout-safe PDF preview exporter (LibreOffice / Word COM)
 │   │   └── lib/                                # Pure Node.js ZIP, XML, and XSD schema helpers
 │   └── examples/
 │       └── generate_sample_bilingual.mjs       # End-to-end bilingual RTL+LTR sample generator

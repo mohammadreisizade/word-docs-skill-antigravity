@@ -59,7 +59,15 @@
 
 ---
 
-## 4. Security & Privacy Hygiene
+## 4. Safe PDF Preview & Avoiding Windows Word COM Hangs
+
+When automating `.docx` → `.pdf` conversion for visual QA on Windows:
+- **Avoid bare `Word.Application` COM calls** (`$doc.Close()` / `$word.Quit()` without arguments): documents containing `<w:updateFields w:val="true"/>` become dirty (`Saved = $false`) after pagination/field updates, causing `WINWORD.EXE` to hang indefinitely inside `Close()`/`Quit()` waiting on invisible save/Normal.dotm prompts even when `DisplayAlerts = 0`.
+- **Use [../scripts/export_pdf.ps1](../scripts/export_pdf.ps1)**: it uses LibreOffice (`--headless --convert-to pdf`) when available, or runs Word COM in an isolated `-STA` child process with `ExportAsFixedFormat`, `$doc.Saved = $true`, `$doc.Close(0)`, `$word.NormalTemplate.Saved = $true`, `$word.Quit(0)`, a hard `45s` timeout, and automatic termination of any spawned `-Embedding` `WINWORD.EXE` process.
+
+---
+
+## 5. Security & Privacy Hygiene
 
 - **No untrusted external links/resources:** Only use `TargetMode="External"` for deliberate `https://` hyperlinks; never link external images, templates (`attachedTemplate`), or remote OLE objects (`<w:oleObject>`), which trigger security prompts or leak IP addresses when opened.
 - **Clean revision history & PII before distribution:** Strip unintended `<w:ins>`/`<w:del>` tracked changes, internal `<w:commentRangeStart>`, or developer machine usernames from `docProps/core.xml` before sending externally.
